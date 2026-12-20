@@ -97,6 +97,20 @@ function externalLine(id, x = 0.1, y = 0.4, width = 0.8) {
   };
 }
 
+function externalCollinearLine(id, x = 0.4, y = 0.35) {
+  return {
+    id,
+    type: "line",
+    x,
+    y,
+    width: 0.2,
+    height: 0.1,
+    points: [[0, 0], [1, 1]],
+    strokeColor: "#64748b",
+    strokeWidth: 3,
+  };
+}
+
 test("stroke intersection uses line segments and measured text bounds", async () => {
   const result = await withHarness(({ page }) => page.evaluate(() => {
     const text = { x: 100, y: 100, width: 200, height: 40 };
@@ -108,6 +122,44 @@ test("stroke intersection uses line segments and measured text bounds", async ()
     };
   }));
   assert.deepEqual(result, { crossing: true, below: false });
+});
+
+test("stroke intersection handles collinear overlap without treating endpoint contact as a crossing", async () => {
+  const result = await withHarness(({ page }) => page.evaluate(() => {
+    const make = (x1, y1, x2, y2) => ({
+      type: "line",
+      x: 0,
+      y: 0,
+      points: [[x1, y1], [x2, y2]],
+      customData: { beautidrawDrawing: true, beautidrawDrawingGroup: "drawing-a" },
+    });
+    const cases = {
+      horizontal: [make(0, 0, 10, 0), make(4, 0, 8, 0)],
+      reversed: [make(10, 0, 0, 0), make(8, 0, 4, 0)],
+      vertical: [make(2, 0, 2, 10), make(2, 4, 2, 8)],
+      diagonal: [make(0, 0, 10, 10), make(4, 4, 8, 8)],
+      identical: [make(0, 0, 10, 10), make(0, 0, 10, 10)],
+      endpointOnly: [make(0, 0, 4, 0), make(4, 0, 8, 0)],
+      disjoint: [make(0, 0, 4, 0), make(5, 0, 8, 0)],
+      parallel: [make(0, 0, 10, 0), make(4, 1, 8, 1)],
+      pointOnSegment: [make(0, 0, 10, 0), make(4, 0, 4, 0)],
+    };
+    return Object.fromEntries(Object.entries(cases).map(([name, [first, second]]) => [
+      name,
+      window.__bdStrokeIntersectsElement(first, second),
+    ]));
+  }));
+  assert.deepEqual(result, {
+    horizontal: true,
+    reversed: true,
+    vertical: true,
+    diagonal: true,
+    identical: true,
+    endpointOnly: false,
+    disjoint: false,
+    parallel: false,
+    pointOnSegment: false,
+  });
 });
 
 test("composition rejects a stroke that crosses measured text", async (t) => {
@@ -193,6 +245,15 @@ test("composition rejects an external stroke that crosses a native drawing", asy
   const result = await runDrawingComposition(t, [drawingRectangle("drawing-rectangle"), externalLine("external-line")]);
   assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
   assert.match(`${result.stdout}\n${result.stderr}`, /b0-external-line overlaps b0-drawing-rectangle/);
+});
+
+test("composition rejects collinear overlap between differently grouped drawing strokes", async (t) => {
+  const result = await runDrawingComposition(t, [
+    drawingLine("drawing-line"),
+    externalCollinearLine("external-line"),
+  ]);
+  assert.notEqual(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  assert.match(`${result.stdout}\n${result.stderr}`, /b0-external-line overlaps b0-drawing-line/);
 });
 
 test("composition allows native drawing layers and connector endpoints that only touch", async (t) => {

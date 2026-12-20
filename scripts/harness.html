@@ -617,8 +617,24 @@
         const direction = [first[1][0] - first[0][0], first[1][1] - first[0][1]];
         const otherDirection = [second[1][0] - second[0][0], second[1][1] - second[0][1]];
         const denominator = cross(direction, otherDirection);
-        if (Math.abs(denominator) < 1e-9) return false;
         const offset = [second[0][0] - first[0][0], second[0][1] - first[0][1]];
+        const epsilon = 1e-9;
+        const directionLengthSquared = direction[0] ** 2 + direction[1] ** 2;
+        const otherLengthSquared = otherDirection[0] ** 2 + otherDirection[1] ** 2;
+        // A zero-length point cannot cross a stroke. This also keeps marker
+        // endpoints from becoming false collisions with a routed connector.
+        if (directionLengthSquared <= epsilon || otherLengthSquared <= epsilon) return false;
+        if (Math.abs(denominator) < epsilon) {
+          // Parallel segments only intersect when they are collinear. Project
+          // both endpoints onto the first segment and require positive overlap
+          // so shared endpoint contact remains an allowed attachment.
+          if (Math.abs(cross(offset, direction)) >= epsilon ||
+            Math.abs(cross([second[1][0] - first[0][0], second[1][1] - first[0][1]], direction)) >= epsilon) return false;
+          const project = (point) => ((point[0] - first[0][0]) * direction[0] + (point[1] - first[0][1]) * direction[1]) / directionLengthSquared;
+          const overlapStart = Math.max(0, Math.min(project(second[0]), project(second[1])));
+          const overlapEnd = Math.min(1, Math.max(project(second[0]), project(second[1])));
+          return overlapEnd - overlapStart > epsilon;
+        }
         const firstRatio = cross(offset, otherDirection) / denominator;
         const secondRatio = cross(offset, direction) / denominator;
         return firstRatio > 0 && firstRatio < 1 && secondRatio > 0 && secondRatio < 1;

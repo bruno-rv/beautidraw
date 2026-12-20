@@ -100,8 +100,8 @@ function editorial(meta, { text, y = 0.76, color, maxWidth = 0.43 } = {}) {
       if (callout.note) elements.push(label(text, id + "-note", 0.66, rowY + 0.045, callout.note, color, 0.285, RAMP.note, id + "-label"));
     }
   }
-  if (meta.tradeoff) elements.push(label(text, "tradeoff", x, y + (hasCallouts ? 0.12 : 0.105), `Boundary — ${meta.tradeoff}`, color, columnWidth, 23, hasCallouts && meta.explanation ? "explanation" : ""));
-  if (meta.inspect) elements.push(label(text, "inspect", right, y + (hasCallouts ? 0.12 : 0.105), `Inspect — ${meta.inspect}`, color, columnWidth, RAMP.note, hasCallouts && meta.example ? "example" : ""));
+  if (meta.tradeoff) elements.push(label(text, "tradeoff", x, y + (hasCallouts ? 0.12 : 0.105), `Boundary — ${meta.tradeoff}`, color, columnWidth, 23, meta.explanation ? "explanation" : ""));
+  if (meta.inspect) elements.push(label(text, "inspect", right, y + (hasCallouts ? 0.12 : 0.105), `Inspect — ${meta.inspect}`, color, columnWidth, RAMP.note, meta.example ? "example" : ""));
   for (const [index, item] of (meta.evidence ?? []).entries()) {
     elements.push(label(text, `evidence-${index + 1}`, x, y + 0.19 + index * 0.045, `Evidence — ${item}`, color, 0.90, 24));
   }
@@ -110,8 +110,25 @@ function editorial(meta, { text, y = 0.76, color, maxWidth = 0.43 } = {}) {
 
 function heading(meta, text, color) {
   const elements = [];
-  if (meta.thesis) elements.push(label(text, "thesis", 0.05, 0.035, meta.thesis, color, 0.90, 26));
-  if (meta.focus) elements.push(label(text, "focus", 0.05, 0.115, meta.focus, color, 0.90, 30));
+  const compact = ["threshold", "field", "matrix", "map"].includes(meta.family) &&
+    (meta.axisXAuthored || meta.axisYAuthored || meta.zoneFieldsAuthored);
+  if (meta.thesis) elements.push(label(text, "thesis", 0.05, compact ? 0.015 : 0.035, meta.thesis, color, 0.90, 26));
+  if (meta.focus) elements.push(label(text, "focus", 0.05, compact ? 0.075 : 0.115, meta.focus, color, 0.90, 30));
+  return elements;
+}
+
+function relationshipLabels(meta, text, family, color) {
+  if (!new Set(["threshold", "field", "matrix", "map"]).has(family)) return [];
+  const elements = [];
+  const axisY = family === "map" ? 0.68 : 0.145;
+  const axisWidth = 0.40;
+  if (meta.axisXAuthored && meta.axisX) elements.push(label(text, `${family}-axis-x`, 0.05, axisY, meta.axisX, color, axisWidth, RAMP.note));
+  if (meta.axisYAuthored && meta.axisY) elements.push(label(text, `${family}-axis-y`, 0.55, axisY, meta.axisY, color, axisWidth, RAMP.note));
+  if (family !== "map") {
+    for (const [id, zone, x] of [["left", meta.left, 0.05], ["middle", meta.middle, 0.355], ["right", meta.right, 0.66]]) {
+      if (meta[`${id}Authored`] && zone) elements.push(label(text, `${family}-${id}-zone`, x, 0.21, zone, color, 0.28, RAMP.note));
+    }
+  }
   return elements;
 }
 
@@ -147,10 +164,14 @@ function rowScene(meta, helpers, nodes, { objectWidth = 0.13, y = 0.25, gap = 0.
 function thresholdScene(meta, helpers, nodes) {
   const elements = [];
   const xs = [0.07, 0.385, 0.70];
+  const hasRelationshipLabels = meta.leftAuthored || meta.middleAuthored || meta.rightAuthored || meta.axisXAuthored || meta.axisYAuthored;
+  const artY = hasRelationshipLabels ? 0.27 : 0.20;
+  const labelY = hasRelationshipLabels ? 0.61 : 0.57;
   nodes.slice(0, 3).forEach((node, index) => {
     const x = xs[index];
-    elements.push(...objectWithLabel(meta, helpers, node, index, artBox(meta, x, 0.20, 0.20), { x, y: 0.57, width: 0.23 }, `threshold-${index + 1}`, helpers.textColor));
+    elements.push(...objectWithLabel(meta, helpers, node, index, artBox(meta, x, artY, 0.20), { x, y: labelY, width: 0.23 }, `threshold-${index + 1}`, helpers.textColor));
   });
+  elements.push(...relationshipLabels(meta, helpers.text, "threshold", helpers.textColor));
   return elements;
 }
 
@@ -169,7 +190,7 @@ function tensionScene(meta, helpers, nodes) {
     const labelWidth = index === 1 ? 0.15 : box.width + 0.08;
     elements.push(...objectWithLabel(meta, helpers, nodes[index], index, art, { x: box.x, y: 0.55, width: labelWidth }, `tension-${index + 1}`, helpers.textColor));
   });
-  if (meta.decision) elements.push(label(helpers.text, "decision", 0.68, 0.18, meta.decision, colorFor(2, meta.dark), 0.27, 27));
+  if (meta.decisionAuthored) elements.push(label(helpers.text, "decision", 0.68, 0.18, meta.decision, colorFor(2, meta.dark), 0.27, 27));
   if (nodes[3]) elements.push(...nodeLabel(meta, helpers.text, nodes[3], "tension-takeaway", 0.54, 0.57, 0.15, helpers.textColor, 3));
   return elements;
 }
@@ -182,8 +203,7 @@ function gridScene(meta, helpers, nodes, family) {
     elements.push(...artwork(meta, nodes[index], `${family}-${index + 1}`, box));
     elements.push(...nodeLabel(meta, helpers.text, nodes[index], `${family}-${index + 1}`, x + 0.16, y + 0.012, 0.25, helpers.textColor, index));
   });
-  if (meta.axisXAuthored && meta.axisX) elements.push(label(helpers.text, `${family}-axis-x`, 0.68, 0.14, meta.axisX, helpers.textColor, 0.24, 24));
-  if (meta.axisYAuthored && meta.axisY) elements.push(label(helpers.text, `${family}-axis-y`, 0.05, 0.14, meta.axisY, helpers.textColor, 0.24, 24));
+  elements.push(...relationshipLabels(meta, helpers.text, family, helpers.textColor));
   return elements;
 }
 
@@ -193,6 +213,7 @@ function hubScene(meta, helpers, nodes, family) {
   const centerWidth = family === "evidence" ? 0.23 : 0.19;
   const center = artBox(meta, 0.5 - centerWidth / 2, 0.25, centerWidth);
   elements.push(...drawing(centerKind, `${family}-focus`, center, meta.dark));
+  elements.push(...relationshipLabels(meta, helpers.text, family, helpers.textColor));
   // Keep the focus in the frame heading. The center art is the referent, so a
   // second label beneath it would compete with the peripheral explanations.
   const satellite = [[0.18, 0.18], [0.71, 0.18], [0.18, 0.42], [0.71, 0.42]];

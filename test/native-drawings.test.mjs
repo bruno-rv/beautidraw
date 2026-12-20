@@ -93,6 +93,39 @@ test("visual.drawing.kind overrides the family default and supports opt-out", { 
   assert.equal(optedOut.composition.elements.filter((element) => element.customData?.beautidrawDrawing === true).length, 0);
 });
 
+test("explicit legacy drawing keeps long text outside the reserved rail", { timeout: 120_000 }, async () => {
+  const { composition } = await compose({
+    drawing: { kind: "lens" },
+    family: "pipeline",
+    thesis: "Four mechanisms occupy a measured relationship.",
+    focus: "The field keeps the roles inspectable.",
+    nodes: [
+      { label: "Import", note: "Gather records" },
+      { label: "Check", note: "Check format" },
+      { label: "Group", note: "Group records" },
+      { label: "Rank", note: "Order passages" },
+      { label: "Validate evidence trail", note: "Confirm every citation" },
+    ],
+    explanation: "The field compares four retrieval mechanisms so the audience can see how each role changes the evidence path and verification burden.",
+    example: "A policy query can move from a handbook source to a dependency graph, then through a filter before the final answer is checked.",
+    tradeoff: "More verification costs time, but skipping the check can preserve an attractive claim that does not fit the source.",
+    inspect: "inspect field geometry and compare the selected evidence",
+  });
+  const railXNormalized = Math.min(...composition.elements
+    .filter((element) => element.customData?.beautidrawDrawing === true && element.type !== "line")
+    .map((element) => element.x));
+  const bodyText = composition.elements.filter((element) => (
+    element.type === "text" &&
+    !["explanation", "inspect"].includes(element.id)
+  ));
+  assert.ok(bodyText.length > 0);
+  for (const element of bodyText) {
+    const maxWidth = element.customData?.beautidrawMaxWidth;
+    assert.ok(Number.isFinite(maxWidth), `${element.id} must have an explicit width cap before the drawing rail`);
+    assert.ok(element.x + maxWidth <= railXNormalized - 0.01, `${element.id} ${element.text ?? ""} reaches into the explicit drawing rail`);
+  }
+});
+
 test("unsupported drawing kinds fail with an actionable error", { timeout: 120_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "beautidraw-invalid-drawing-"));
   const specPath = join(directory, "deck.json");
