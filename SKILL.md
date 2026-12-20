@@ -33,12 +33,20 @@ with 8 or more bands must satisfy all of these constraints:
 - A deck with 10 or more bands must include at least two topic-specific raster illustration
   frames. Generate them after the visual thesis is known, review them, save them under the deck's
   `assets/` directory, and reference them through the `illustration` family.
+- When a concept needs a recognizable subject, scene, or metaphor, prefer a topic-specific raster
+  illustration generated with `imagegen`. Treat native semantic drawings as a fallback for genuine
+  flows, measured data, spatial relationships, or small editable annotations. Do not turn a lookup,
+  search mode, or tool role into an isolated pictogram when a coherent scene can explain the
+  distinction.
 - No structured pattern may appear more than twice, and structured bands may not run for more than
   two consecutive bands. The same cap applies to composed visual families (`field`, `spotlight`,
   `evidence`, …): at most twice per substantial deck. Raster `illustration` frames are exempt.
 - Every canvas band must contain a visual relationship—such as a spatial map, transformation,
   tension, evidence collage, or network—with at least two non-text primitives (arrows, lines,
   ellipses, diamonds, or a scene image). A surface plus labels is still a box layout.
+- A composed canvas must give its main visual relationship enough area to explain the claim. Small
+  corner marks and isolated icons do not count as the visual thesis. Use a dominant diagram or
+  scene with directly paired labels, and leave clear gutters between objects, connectors, and copy.
 - Non-sequential canvas families may use at most three connectors. A pipeline or journey may use
   more only when order is the claim; do not turn every visual into a flowchart.
 - A structured `flow` band must declare `relation: causal`, `dependency`, or `temporal`. Scope,
@@ -137,6 +145,8 @@ Choose the composition only after the band’s content is developed. For every b
 - execution lane: `structured`, `composed`, or `hybrid`;
 - composition family;
 - image or data asset needed, if any;
+- primary visual referent, its scale, and its intended placement;
+- object-level visual referents and the label or note that explains each one;
 - intended density and reading order.
 
 Across a substantial deck, use several genuinely different composition families. Colour changes do
@@ -145,8 +155,11 @@ the repetition itself makes a comparison easier.
 
 Treat the composition budget above as a design constraint while making the map. A row of native
 patterns followed by one token scene is not variety. Plan the scene, map, transformation, or
-worked-example frames first; use structured bands only where the relationship truly needs exact
-inspection.
+worked-example frames first and generate their raster assets after the content brief is complete.
+Use structured bands when the relationship truly needs exact inspection. Vary visual scale and
+placement across the canvas. A frame may need a full-width hero scene, a large annotated worked
+example, or an editable diagram when geometry itself is the claim. Choose the referent from the
+concrete claim it explains, not from the family name.
 
 ### 5. Choose the execution lane band by band
 
@@ -164,34 +177,77 @@ Use the deterministic layout engine when the native structure is the clearest ex
 Write those bands into `deck-spec.json` and generate them normally. Never choose a native pattern
 merely because it is available.
 
+Structured `comparison` bands may declare `nodes[].object` to place a substantial visual object
+above each column heading. Keep the object in its own column zone with a gutter below it. The
+object clarifies the alternative, while the heading and items remain the comparison's evidence.
+
 #### Composed lane
 
-Use a bespoke frame when the idea is better explained by a scene, spatial metaphor, annotated
-system, before/after, tension, evidence collage, map, or other content-specific composition.
+Use a bespoke frame when the idea is better explained by a generated scene, spatial metaphor,
+annotated system, before/after, tension, evidence collage, map, or other content-specific
+composition. Prefer a generated image for recognizable objects, environments, human activity,
+or metaphors whose visual quality would suffer from assembling simple primitives.
 
-Describe that scene semantically in the same `deck-spec.json` band. Every `canvas` band must include
-a `visual` object with:
+Describe that scene semantically in the same `deck-spec.json` band. Start with a raster illustration
+when the audience needs to recognize the subject. Use `layout: "annotated"` inside `visual.image`
+when two to four editable labels should sit beside the image:
 
 ```json
 {
-  "family": "illustration | orbit | field | spotlight | constellation | evidence | matrix | threshold | map",
-  "focus": "the visual thesis or focal object",
-  "nodes": [{ "label": "short label", "note": "why it matters" }],
-  "explanation": "two sentences that explain the mechanism or consequence",
-  "example": "a concrete repository or command-level scenario",
-  "evidence": ["source-backed observation or concrete example"],
-  "tradeoff": "boundary, tension, or decision consequence",
-  "inspect": "the command or file that lets the viewer verify the claim",
-  "callouts": [{ "label": "short label", "note": "why this callout matters" }],
-  "image": { "file": "assets/topic-scene.png", "side": "left", "use": "what the scene explains", "description": "detailed description of the visual scene" },
-  "caption": "one sentence that explains the relationship",
-  "surface": "light | dark"
+  "family": "illustration",
+  "focus": "A handbook search separates a known balance from a policy rule and a state change.",
+  "nodes": [
+    { "label": "Known balance", "note": "Read employee 4821's current record" },
+    { "label": "Policy search", "note": "Find the passage that answers the rule" },
+    { "label": "State change", "note": "Apply an approved leave update" }
+  ],
+  "image": {
+    "file": "assets/lookup-search-action.png",
+    "layout": "annotated",
+    "side": "left",
+    "use": "Show a record lookup, handbook search, and deliberate state change as distinct operations.",
+    "description": "A library workbench scene combines an employee record drawer, an open handbook under a magnifier, and a stamped leave calendar."
+  },
+  "explanation": "The scene separates reading known state from selecting evidence and changing state.",
+  "example": "Employee 4821's balance is a lookup; the carry-over rule needs handbook search.",
+  "tradeoff": "A text response can hide whether ranking or a state change actually occurred.",
+  "inspect": "classify call role"
 }
 ```
+
+For exact editable geometry, use a node-based semantic scene. A `threshold` scene has three
+primary nodes, while `tension` has three primary nodes plus an optional fourth takeaway. `field`
+and `matrix` use four nodes, `pipeline` and `journey` use their supplied stages, and `map` and
+`evidence` use up to four satellites around one focus object. Use `focusObject` only for `map` and
+`evidence`. Keep node objects for relationships whose geometry needs inspection.
+
+Raster `illustration` bands use the `image` shape in the complete example above as their visual
+referent. Put `layout: "annotated"` inside `visual.image` when two to four short labels or notes
+should sit beside the image in dedicated gutters. Put those labels in `nodes`, omit
+`nodes[].object` and `focusObject`, and keep the image text-free.
 
 The automatic composer owns all coordinates, spacing, shape selection, colour rotation,
 connector geometry, and image embedding directly from `visual.image`. Do not hand-author
 `composition-spec.json`; the build pipeline computes layout deterministically.
+
+Non-raster semantic families use a large integrated explanatory diagram when the geometry itself
+is the argument. The diagram is part of the explanation, with each important object paired to a
+visible label or note. Do not place a postage-stamp icon in a corner and call it a visual thesis.
+For a recognizable subject, use a generated image instead of assembling literal pictograms. Give
+the diagram a deliberate zone, use substantial scale, and route connectors through empty gutters
+so they never cross text or unrelated objects.
+
+Use the supported object vocabulary only when the geometry adds inspectable meaning. These are
+semantic drawing briefs, not decorative stickers. A `map` or `evidence` frame may set
+`visual.focusObject` for one dominant central referent and use the nodes as labeled satellites.
+Keep each object editable as a group, but keep separate objects in separate groups so overlap
+checks cannot hide collisions between concepts. If the audience needs to recognize an ordinary
+object, person, room, or real-world action, generate a text-free image and annotate it instead of
+choosing an isolated pictogram.
+
+Existing `drawing.kind` values remain supported for compatibility as an explicit opt-in. A new
+frame should prefer a generated image for recognizable subjects and use object-level drawings only
+when the relationship needs precise editable geometry.
 
 For `illustration` bands, use the raster `imagegen` workflow and request a text-free, topic-specific
 scene with one coherent visual thesis. The composer reads the PNG dimensions and computes the image
@@ -211,6 +267,12 @@ trade-off, a persona, a lifecycle stage — not merely one per deck. Use visuals
 that prose would otherwise state: a brain filling past a line for a context budget, a knot
 unwinding into one line for a simplification pass, a forked road for an alternative path. If a
 band's explanation contains a "like" or "imagine", that simile is the image brief.
+
+Plan a custom topic-specific hero scene or an annotated worked example for each major idea that
+benefits from one. A short deck may use one when it materially improves understanding, even when it
+does not reach the 10-band raster minimum. Use native visual evidence when the claim needs exact
+geometry, inspectable endpoints, or editable data. Native drawings do not replace a scene when the
+claim needs scale, context, texture, or recognizable objects.
 
 Keep the budget honest: an illustration must argue the band's point (see the rejection criteria in
 `references/blackboard-images.md`), not decorate it. Never restate the heading as an image. When in
@@ -236,7 +298,9 @@ wording in prompts — they push the model toward sparse centred compositions.
 
 Use Excalidraw’s browser conversion and restoration APIs for custom elements, then validate the
 finished frame. Coordinates may be produced by deterministic composition code or derived from the
-known frame geometry; they must not be guessed and left unverified.
+known frame geometry; they must not be guessed and left unverified. Review the rendered result at
+the intended zoom and confirm that the primary referent, labels, and evidence read as one
+composition.
 
 #### Hybrid lane
 
@@ -286,7 +350,8 @@ For composed and hybrid bands, the automatic composer:
 
 1. reads the semantic `visual` object and validates `use` and distinct `description` for any image;
 2. chooses the declared family and a palette variant;
-3. lays out shapes, labels, connectors, and captions in normalized frame coordinates;
+3. lays out large semantic objects, paired labels, shapes, connectors, and captions in normalized
+   frame coordinates, reserving gutters before placing copy;
 4. converts through Excalidraw's browser API and validates the finished elements;
 5. embeds referenced raster assets with content-hashed file IDs into `deck.excalidraw`.
 
@@ -307,6 +372,10 @@ are present. Verify:
 - the visual form matches the content’s relationship;
 - images are concept-specific, undistorted, and explanatory;
 - text is readable at pan distance and does not cover focal objects;
+- every major visual object has one nearby explanatory label or note;
+- no object, connector, or line crosses another object's text or support copy;
+- native drawings are large enough to carry the visual thesis, and each object's group remains
+  independently movable in Excalidraw;
 - reading order is obvious without presenter narration;
 - the deck has rhythm: changes in scale, density, composition, and visual emphasis;
 - claims are accurate, sourced where appropriate, and honest about uncertainty;

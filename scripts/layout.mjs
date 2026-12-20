@@ -26,6 +26,11 @@ export const RAMP = { title: 48, heading: 38, hero: 30, label: 23, note: 23 };
 export const FONT = { prose: 6, mono: 3, handwritten: 5 }; // Nunito, Cascadia, Excalifont — spike F3
 export const FONT_NAME = { prose: "Nunito", mono: "Cascadia", handwritten: "Excalifont" };
 
+// Native comparison scenes are authored by the same scene-art vocabulary as
+// semantic canvas bands. The import is Node-safe and keeps structured frames
+// editable when an author opts into `nodes[].object`.
+import { drawObject, objectKinds } from "./scene-art.mjs";
+
 export function fontForRole(role) {
   const normalized = role === "mono" || role === "handwritten" ? role : "prose";
   return { family: FONT[normalized], name: FONT_NAME[normalized] };
@@ -166,7 +171,10 @@ const CARD_GAP = 12; // gap between stacked cards within one unit
 const ARROW_CLEARANCE = 6; // gap between an arrow tip and the shape it binds to
 const EDITORIAL_RULE_GAP = 16;
 const EDITORIAL_TEXT_GAP = 16;
-const CHECKLIST_TEXT_INSET = 28;
+// Leave room for the four-sided empty checkbox mark.  The open text surface
+// starts after the mark so the overlap validator sees the same separation that
+// the reader sees on the canvas.
+const CHECKLIST_TEXT_INSET = 56;
 const EDITORIAL_LABEL_FONT_SIZE = 36;
 const EDITORIAL_BODY_FONT_SIZE = 30;
 
@@ -257,6 +265,12 @@ function planBandNodes(band, bandIndex) {
         index: i,
         label: reqText(n.label, `band ${bandIndex} node ${i} label`),
         tone: n.tone ?? null,
+        object: n.object == null ? null : (() => {
+          if (typeof n.object !== "string" || !objectKinds.has(n.object)) {
+            throw new Error(`band ${bandIndex} node ${i} object must be one of ${[...objectKinds].join(", ")}`);
+          }
+          return n.object;
+        })(),
         items: (n.items ?? []).map((it, k) =>
           reqText(it, `band ${bandIndex} node ${i} item ${k}`),
         ),
@@ -316,6 +330,7 @@ export function planDeck(spec) {
         deck: { text: reqText(band.deck, `band ${i} deck`), size: RAMP.label },
         pattern: band.pattern,
         accent: band.accent,
+        surface: band.visual?.surface ?? null,
         height: band.pattern === "canvas" ? band.height : null,
         nodes: planBandNodes(band, i),
       };
@@ -674,6 +689,81 @@ function lineSkeleton(id, x1, y1, x2, y2, strokeColor) {
   };
 }
 
+// Small, unfilled marks keep the structured lane editorial rather than turning
+// every text group back into a card. A checkbox is one closed native polyline
+// instead of a rectangle so it stays a single editable drawing and its empty
+// state never suggests that the item is already complete.
+function emptyCheckboxSkeleton(id, x, y, size, strokeColor) {
+  return {
+    id,
+    type: "line",
+    x,
+    y,
+    width: size,
+    height: size,
+    points: [[0, 0], [size, 0], [size, size], [0, size], [0, 0]],
+    strokeColor,
+    strokeWidth: 2,
+    roughness: 0,
+    customData: { beautidrawVisualMark: "empty-checkbox" },
+  };
+}
+
+function ellipseSkeleton(id, x, y, width, height, accent) {
+  return {
+    id,
+    type: "ellipse",
+    x,
+    y,
+    width,
+    height,
+    strokeColor: accent.stroke,
+    backgroundColor: accent.fill,
+    fillStyle: "solid",
+    strokeWidth: 2,
+    roughness: 0,
+    customData: { beautidrawVisualMark: "comparison-swatch" },
+  };
+}
+
+// Convert a normalized scene-art box into the page coordinates used by the
+// structured renderer. Scene-art points remain local to each primitive, so
+// Excalidraw can keep every stroke independently editable after conversion.
+function comparisonObjectSkeletons(kind, id, box, bodyTop, bodyHeight, dark) {
+  const normalizedBox = {
+    x: box.x / PAGE_WIDTH,
+    y: (box.y - bodyTop) / bodyHeight,
+    width: box.width / PAGE_WIDTH,
+    height: box.height / bodyHeight,
+  };
+  const groupId = `${id}-group`;
+  return drawObject(kind, id, normalizedBox, dark).map((element, index) => {
+    const width = element.width * PAGE_WIDTH;
+    const height = element.height * bodyHeight;
+    const scaledPoints = Array.isArray(element.points)
+      ? element.points.map(([px, py]) => [px * width, py * height])
+      : null;
+    const originX = scaledPoints?.[0]?.[0] ?? 0;
+    const originY = scaledPoints?.[0]?.[1] ?? 0;
+    return {
+      ...element,
+      id: element.id ?? `${id}-${index + 1}`,
+      x: element.x * PAGE_WIDTH + originX,
+      y: bodyTop + element.y * bodyHeight + originY,
+      width,
+      height,
+      ...(scaledPoints ? { points: scaledPoints.map(([px, py]) => [px - originX, py - originY]) } : {}),
+      groupIds: [groupId],
+      customData: {
+        ...(element.customData ?? {}),
+        beautidrawDrawing: true,
+        beautidrawObject: id,
+        beautidrawDrawingGroup: groupId,
+      },
+    };
+  });
+}
+
 function arrowSkeleton(id, x1, y1, x2, y2, strokeColor, startId, endId) {
   const width = x2 - x1;
   const height = y2 - y1;
@@ -823,6 +913,7 @@ function layoutRowOfStages(band, bandIndex, api, bodyX, bodyTop, bodyWidth, body
 
 function layoutComparison(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyHeightCap) {
   const k = band.nodes.length;
+  const hasObjects = band.nodes.some((node) => node.object);
   const build = () => {
     const width = bodyWrapWidth(k);
     const rowXStart = PAGE_X + (PAGE_WIDTH - (k * width + (k - 1) * GUTTER_COL)) / 2;
@@ -836,6 +927,7 @@ function layoutComparison(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyH
         itemsHeight: itemsText
           ? measureBoundHeight(api, `${idPrefix}-items-probe`, itemsText, EDITORIAL_BODY_FONT_SIZE, width, "left")
           : 0,
+        objectHeight: n.object ? Math.min(300, Math.max(220, bodyHeightCap * 0.30)) : 0,
       };
     });
     const headingHeight = Math.max(...natural.map((c) => c.headingHeight));
@@ -847,13 +939,41 @@ function layoutComparison(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyH
       const x = rowXStart + i * (width + GUTTER_COL);
       const accent = accentFor(band, n.tone);
       const headingId = `b${bandIndex}-col${i}-heading`;
-      skeletons.push(openTextSkeleton(headingId, x, bodyTop, width, headingHeight, n.label, EDITORIAL_LABEL_FONT_SIZE));
+      const objectHeight = natural[i].objectHeight;
+      if (n.object) {
+        const objectWidth = Math.min(width * 0.88, 360);
+        const objectX = x + (width - objectWidth) / 2;
+        const objectY = bodyTop + 4;
+        const objectElements = comparisonObjectSkeletons(
+          n.object,
+          `b${bandIndex}-col${i}-object`,
+          { x: objectX, y: objectY, width: objectWidth, height: objectHeight },
+          bodyTop,
+          bodyHeightCap,
+          band.surface === "dark",
+        );
+        skeletons.push(...objectElements);
+        memberIds.push(...objectElements.map((element) => element.id));
+      }
+      const headingY = bodyTop + (objectHeight ? objectHeight + EDITORIAL_TEXT_GAP : 0);
+      skeletons.push(openTextSkeleton(headingId, x, headingY, width, headingHeight, n.label, EDITORIAL_LABEL_FONT_SIZE));
       memberIds.push(headingId);
 
-      const ruleY = bodyTop + headingHeight + EDITORIAL_RULE_GAP;
+      const ruleY = headingY + headingHeight + EDITORIAL_RULE_GAP;
+      const headingNatural = measureNatural(api, `${headingId}-natural`, n.label, EDITORIAL_LABEL_FONT_SIZE);
+      const swatchClearance = 30; // 12px gap plus the 18px swatch
+      const ruleMaxWidth = Math.max(0, width - swatchClearance);
+      const ruleWidth = Math.min(ruleMaxWidth, Math.max(180, headingNatural.width * 0.92));
       const ruleId = `b${bandIndex}-col${i}-rule`;
-      skeletons.push(lineSkeleton(ruleId, x, ruleY, x + 72, ruleY, accent.stroke));
+      skeletons.push(lineSkeleton(ruleId, x, ruleY, x + ruleWidth, ruleY, accent.stroke));
       memberIds.push(ruleId);
+
+      // The swatch gives each alternative an immediate visual identity. It is
+      // deliberately attached to the underline, leaving the editorial text
+      // open and avoiding another universal container shape.
+      const swatchId = `b${bandIndex}-col${i}-swatch`;
+      skeletons.push(ellipseSkeleton(swatchId, x + ruleWidth + 12, ruleY - 9, 18, 18, accent));
+      memberIds.push(swatchId);
 
       if (natural[i].itemsText) {
         const itemsId = `b${bandIndex}-col${i}-items`;
@@ -870,7 +990,8 @@ function layoutComparison(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyH
       }
     });
 
-    const height = headingHeight + EDITORIAL_RULE_GAP + EDITORIAL_TEXT_GAP + itemsHeight;
+    const height = (hasObjects ? Math.max(...natural.map((item) => item.objectHeight)) + EDITORIAL_TEXT_GAP : 0)
+      + headingHeight + EDITORIAL_RULE_GAP + EDITORIAL_TEXT_GAP + itemsHeight;
     return { skeletons, height, memberIds, columnsUsed: k };
   };
 
@@ -1038,9 +1159,10 @@ function layoutChecklist(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyHe
             skeletons.push(openTextSkeleton(textId, x + CHECKLIST_TEXT_INSET, y, textWidth, textHeight, text, RAMP.note));
             memberIds.push(textId);
 
-            const markerId = `${rowId}-marker`;
-            skeletons.push(lineSkeleton(markerId, x + 8, y + 4, x + 8, y + textHeight - 4, accent.stroke));
-            memberIds.push(markerId);
+            const checkboxSize = Math.min(24, Math.max(18, textHeight - 6));
+            const checkbox = emptyCheckboxSkeleton(`${rowId}-checkbox`, x + 8, y + Math.max(0, (textHeight - checkboxSize) / 2), checkboxSize, accent.stroke);
+            skeletons.push(checkbox);
+            memberIds.push(checkbox.id);
             y += textHeight + CARD_GAP;
             return;
           }
@@ -1060,12 +1182,19 @@ function layoutChecklist(band, bandIndex, api, bodyX, bodyTop, bodyWidth, bodyHe
             memberIds.push(noteId);
           }
 
-          const markerId = `${rowId}-marker`;
-          const markerBottom = y + labelHeight + (noteText ? 4 + noteHeight : 0) - 4;
-          skeletons.push(lineSkeleton(markerId, x + 8, y + 4, x + 8, markerBottom, accent.stroke));
-          memberIds.push(markerId);
+          const rowHeight = labelHeight + (noteText ? 4 + noteHeight : 0);
+          const checkboxSize = Math.min(28, Math.max(20, labelHeight * 0.6));
+          const checkbox = emptyCheckboxSkeleton(
+            `${rowId}-checkbox`,
+            x + 8,
+            y + Math.max(2, (rowHeight - checkboxSize) / 2),
+            checkboxSize,
+            accent.stroke,
+          );
+          skeletons.push(checkbox);
+          memberIds.push(checkbox.id);
 
-          y += labelHeight + (noteText ? 4 + noteHeight : 0) + CARD_GAP + EDITORIAL_RULE_GAP;
+          y += rowHeight + CARD_GAP + EDITORIAL_RULE_GAP;
         });
         bodyHeight = Math.max(bodyHeight, y - CARD_GAP - (compact ? 0 : EDITORIAL_RULE_GAP) - bodyTop);
       });

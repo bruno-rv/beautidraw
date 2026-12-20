@@ -127,6 +127,50 @@ test("generated comparison and checklist layouts stay open, readable, and comple
   assert.equal(textElements.some((element) => element.text.startsWith("• ") && element.containerId?.includes("b1-row")), false);
 });
 
+test("authored comparison objects become large editable visual referents", { timeout: 120_000 }, async () => {
+  const directory = await mkdtemp(join(tmpdir(), "beautidraw-comparison-objects-"));
+  const specPath = join(directory, "deck-spec.json");
+  const output = join(directory, "generate");
+  const objectSpec = structuredClone(spec);
+  objectSpec.bands = [{
+    ...objectSpec.bands[0],
+    nodes: [
+      { ...objectSpec.bands[0].nodes[0], object: "document" },
+      { ...objectSpec.bands[0].nodes[1], object: "search" },
+      { ...objectSpec.bands[0].nodes[2], object: "action" },
+    ],
+  }];
+  await writeFile(specPath, `${JSON.stringify(objectSpec)}\n`);
+
+  const result = spawnSync("pnpm", ["exec", "node", resolve(root, "scripts/generate.mjs"), specPath, output], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+
+  const deck = JSON.parse(await readFile(join(output, "deck.excalidraw"), "utf8"));
+  const frame = deck.elements.find((element) => element.id === "b0-frame");
+  const drawings = deck.elements.filter((element) => element.frameId === frame.id && element.customData?.beautidrawDrawing === true);
+  assert.equal(new Set(drawings.map((element) => element.customData.beautidrawObject)).size, 3);
+  assert.ok(drawings.length >= 12, "each comparison object should be a multi-part illustration");
+  for (const object of ["document", "search", "action"]) {
+    const parts = drawings.filter((element) => element.customData.beautidrawObject === `b0-col${["document", "search", "action"].indexOf(object)}-object`);
+    assert.ok(parts.every((element) => element.groupIds?.length === 1), `${object} parts must remain one editable group`);
+    const left = Math.min(...parts.map((element) => element.x));
+    const right = Math.max(...parts.map((element) => element.x + element.width));
+    assert.ok(right - left >= 200, `${object} should have a visual width larger than an icon`);
+    const strokes = parts.filter((element) => element.type === "line");
+    assert.ok(strokes.length > 0, `${object} should contain visible strokes`);
+    assert.ok(strokes.every((element) => {
+      const points = element.points ?? [];
+      const xs = points.map(([pointX]) => pointX);
+      const ys = points.map(([, pointY]) => pointY);
+      return Math.max(...xs) - Math.min(...xs) > 4 || Math.max(...ys) - Math.min(...ys) > 4;
+    }), `${object} strokes should retain measured pixel geometry`);
+  }
+});
+
 test("a one-node checklist uses one content column and clears edge coverage", { timeout: 120_000 }, async () => {
   const directory = await mkdtemp(join(tmpdir(), "beautidraw-one-node-checklist-"));
   const specPath = join(directory, "deck-spec.json");

@@ -262,7 +262,6 @@ test("constellation routes every accepted node through three native connectors",
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 
   const deck = JSON.parse(await readFile(join(output, "deck.excalidraw"), "utf8"));
-  const positions = [[0.08, 0.21], [0.38, 0.17], [0.68, 0.21], [0.14, 0.50], [0.48, 0.45], [0.76, 0.51]];
   for (const [bandIndex, count] of [2, 3, 4, 5, 6].entries()) {
     const body = frameBody(deck, bandIndex);
     const members = deck.elements.filter((element) => element.frameId === body.frame.id && element.customData?.beautidrawComposition === true);
@@ -285,11 +284,9 @@ test("constellation routes every accepted node through three native connectors",
       points.push(...path);
     }
     for (let index = 0; index < count; index += 1) {
-      const [x, y] = positions[index];
-      const anchor = [
-        body.x + body.width * (x < 0.5 ? x + 0.24 - 0.011 : x + 0.011),
-        body.y + body.height * (y + 0.017),
-      ];
+      const marker = members.find((element) => element.id === `b${bandIndex}-star-${index + 1}-mark`);
+      assert.ok(marker, `${count}-node constellation node ${index + 1} must have a rendered marker`);
+      const anchor = [marker.x + marker.width / 2, marker.y + marker.height / 2];
       const distance = Math.min(...points.map(([px, py]) => Math.hypot(px - anchor[0], py - anchor[1])));
       assert.ok(distance <= 12, `${count}-node constellation node ${index + 1} must touch a routed native anchor (distance=${distance.toFixed(1)})`);
       assert.ok(members.some((element) => elementText(element).includes(`Constellation node ${index + 1}`)), `node ${index + 1} text must survive`);

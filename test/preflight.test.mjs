@@ -93,6 +93,32 @@ test("automatic relationship families require meaningful authored cardinality", 
   }
 });
 
+test("annotated raster illustrations accept two to four live nodes", () => {
+  const makeSpec = (count) => ({
+    ...valid(),
+    bands: [{
+      heading: "Annotated illustration fixture",
+      deck: "A generated scene with live explanatory labels",
+      pattern: "canvas",
+      accent: "blue",
+      height: 700,
+      visual: {
+        family: "illustration",
+        image: { file: "assets/scene.png", layout: "annotated" },
+        nodes: Array.from({ length: count }, (_, index) => ({ label: `Node ${index + 1}`, note: "A live explanation" })),
+      },
+    }],
+  });
+  for (const count of [2, 3, 4]) {
+    const failures = collectDeckPreflightFailures(makeSpec(count));
+    assert.equal(failures.some(({ field }) => field === "bands[0].visual.nodes"), false, `annotated illustration/${count} should pass node capacity`);
+  }
+  for (const [count, reason] of [[1, /needs at least 2/], [5, /supports up to 4/]]) {
+    const failures = collectDeckPreflightFailures(makeSpec(count));
+    assert.ok(failures.some(({ field, reason: message }) => field === "bands[0].visual.nodes" && reason.test(message)), `annotated illustration/${count} should fail its live-node bound`);
+  }
+});
+
 test("minimum relationship cardinalities survive a real automatic build", async (t) => {
   const temp = await mkdtemp(join(tmpdir(), "beautidraw-relationship-minimums-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
