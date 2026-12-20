@@ -24,6 +24,8 @@ import { CliError, runCli } from "./cli.mjs";
 import { normalizeAnnotations } from "./outline.mjs";
 import { preflightDeck, readJsonInput, resolveAssetWithinRoot } from "./preflight.mjs";
 import { renderDataVignette } from "./data-vignettes.mjs";
+import { objectKinds } from "./scene-art.mjs";
+import { explanatoryScene } from "./explanatory-scenes.mjs";
 
 const exec = promisify(execFile);
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -52,6 +54,7 @@ const outDir = resolve(outArg);
 const families = ["illustration", "orbit", "field", "spotlight", "constellation", "evidence", "matrix", "threshold", "map"];
 const sequentialFamilies = new Set(["pipeline", "journey"]);
 const allowedFamilies = new Set([...families, "pipeline", "journey", "tension"]);
+const explanatoryFamilies = new Set(["orbit", "field", "spotlight", "constellation", "evidence", "matrix", "threshold", "map", "pipeline", "journey", "tension"]);
 const lightSurface = "#ffffff";
 const darkSurface = "#0f172a";
 const lightText = "#1e293b";
@@ -68,6 +71,25 @@ const palette = {
 };
 const accentOrder = ["blue", "violet", "green", "amber", "red", "slate"];
 
+// Native drawings give composed frames a memorable visual anchor while keeping
+// every stroke editable in Excalidraw. They are intentionally small and
+// semantic, so they can sit beside the authored explanation without becoming a
+// wallpaper layer.
+const DEFAULT_DRAWINGS = Object.freeze({
+  orbit: "target",
+  field: "lens",
+  spotlight: "spark",
+  constellation: "constellation",
+  evidence: "lens",
+  matrix: "target",
+  threshold: "bridge",
+  map: "constellation",
+  pipeline: "stack",
+  journey: "trail",
+  tension: "balance",
+});
+const DRAWING_KINDS = new Set(["spark", "target", "bridge", "lens", "constellation", "stack", "trail", "balance"]);
+
 function clean(value, fallback) {
   const text = String(value ?? "").trim();
   return text || fallback;
@@ -75,16 +97,50 @@ function clean(value, fallback) {
 
 function normalizeNode(node, index) {
   if (typeof node === "string") return { label: node, note: "" };
+  const object = node?.object == null ? "" : clean(node.object, "");
+  if (object && !objectKinds.has(object)) {
+    throw new Error(`node ${index + 1}: object must be one of ${[...objectKinds].join(", ")}`);
+  }
   return {
     label: clean(node?.label, `Node ${index + 1}`),
     note: clean(node?.note, ""),
+    ...(object ? { object } : {}),
+    ...(node?.tone ? { tone: clean(node.tone, "") } : {}),
   };
+}
+
+function normalizeDrawing(value, family, bandIndex) {
+  if (value === false || value === "none") return null;
+  // Procedural marks are opt-in. Image-led frames and semantic scenes should
+  // not receive a detached legacy doodle unless the author explicitly asks
+  // for one with visual.drawing.
+  if (value === undefined) return null;
+  if (
+    typeof value !== "string" &&
+    (value === null || typeof value !== "object" || Array.isArray(value) || typeof value.kind !== "string")
+  ) {
+    throw new Error(`band ${bandIndex}: visual.drawing must be a kind string or an object with a kind string`);
+  }
+  const requested = typeof value === "string" ? value : value?.kind;
+  const kind = clean(requested, DEFAULT_DRAWINGS[family] ?? "spark");
+  if (!DRAWING_KINDS.has(kind)) {
+    throw new Error(`band ${bandIndex}: visual.drawing.kind must be one of ${[...DRAWING_KINDS].join(", ")}`);
+  }
+  return { kind };
 }
 
 function colorFor(meta, index, dark = false) {
   const token = meta.nodes[index]?.tone ?? accentOrder[index % accentOrder.length];
   const chosen = palette[token] ?? palette.blue;
-  return { ...chosen, text: dark ? darkText : lightText };
+  const darkStroke = {
+    blue: "#93c5fd",
+    violet: "#c4b5fd",
+    green: "#6ee7b7",
+    amber: "#fcd34d",
+    red: "#fda4af",
+    slate: "#cbd5e1",
+  }[token] ?? "#f8fafc";
+  return { ...chosen, stroke: dark ? darkStroke : chosen.stroke, text: dark ? darkText : lightText };
 }
 
 function text(id, x, y, value, fontSize, strokeColor, role = "prose", customData = {}, textAlign = "left") {
@@ -118,6 +174,202 @@ function mark(id, type, x, y, width, height, colors, customData = {}) {
     customData: { ...customData },
     ...(type === "line" || type === "arrow" ? { points: [[0, 0.5], [1, 0.5]] } : {}),
   };
+}
+
+function drawingShape(id, type, x, y, width, height, colors, options = {}) {
+  const { fill = "transparent", strokeWidth = 3, roughness = 1 } = options;
+  return {
+    ...mark(id, type, x, y, width, height, {
+      ...colors,
+      fill,
+    }, {
+      beautidrawDrawing: true,
+      ...(options.customData ?? {}),
+    }),
+    strokeWidth,
+    roughness,
+  };
+}
+
+function drawingPath(id, points, strokeColor, customData = {}) {
+  return {
+    ...routedLine(id, points, strokeColor),
+    strokeWidth: 3,
+    roughness: 1,
+    customData: { beautidrawDrawing: true, ...customData },
+  };
+}
+
+function drawingPlacement(meta) {
+  // Legacy semantic frames reserve a deliberate visual rail for their one
+  // declared drawing. The old 7.5% rail rendered as a corner glyph and left
+  // the drawing disconnected from the frame's claim. Keep the physical aspect
+  // close to square, then let reserveDrawingZone keep the authored diagram out
+  // of this rail.
+  const bodyAspect = (PAGE_WIDTH - 2 * BODY_INSET) / Math.max(meta.bandHeight, 1);
+  const width = Math.min(0.15, 0.38 / bodyAspect);
+  const height = width * bodyAspect;
+  return {
+    x: 0.97 - width,
+    y: 0.18,
+    width,
+    height,
+  };
+}
+
+function reserveDrawingZone(elements) {
+  const contentLeft = 0;
+  const contentScale = 0.84;
+  return elements.map((element) => {
+    const next = { ...element, customData: element.customData ? { ...element.customData } : element.customData };
+    if (Number.isFinite(next.x)) next.x = contentLeft + next.x * contentScale;
+    if (Number.isFinite(next.width)) next.width *= contentScale;
+    if (next.id === "threshold-focus") {
+      next.x = 0.32;
+      next.y = 0.11;
+      next.customData = { ...(next.customData ?? {}), beautidrawMaxWidth: 0.20 };
+    }
+    if (next.id === "threshold-axis-right") {
+      next.x = 0.58;
+      next.width = Math.min(next.width, 0.22);
+    }
+    return next;
+  });
+}
+
+function nativeDrawing(meta) {
+  if (!meta.drawing) return [];
+  const { x, y, width, height } = drawingPlacement(meta);
+  const primary = colorFor(meta, 1, meta.dark);
+  const secondary = colorFor(meta, 2, meta.dark);
+  const stroke = meta.dark ? "#cbd5e1" : primary.stroke;
+  const soft = meta.dark ? "#334155" : primary.fill;
+  const accent = meta.dark ? "#fbbf24" : secondary.stroke;
+  const id = "drawing";
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  const shape = (suffix, type, sx, sy, sw, sh, colors = primary, options = {}) =>
+    drawingShape(`${id}-${suffix}`, type, sx, sy, sw, sh, colors, options);
+  const path = (suffix, points, color = stroke) => drawingPath(`${id}-${suffix}`, points, color);
+
+  switch (meta.drawing.kind) {
+    case "spark": {
+      const rays = [
+        [[cx, y], [cx, y + height * 0.18]],
+        [[x + width, cy], [x + width * 0.82, cy]],
+        [[cx, y + height], [cx, y + height * 0.82]],
+        [[x, cy], [x + width * 0.18, cy]],
+        [[x + width * 0.13, y + height * 0.16], [x + width * 0.28, y + height * 0.29]],
+        [[x + width * 0.87, y + height * 0.16], [x + width * 0.72, y + height * 0.29]],
+      ];
+      return [
+        ...rays.map((points, index) => path(`ray-${index + 1}`, points, accent)),
+        shape("halo", "ellipse", x + width * 0.16, y + height * 0.10, width * 0.68, height * 0.80, primary, { fill: "transparent" }),
+        shape("core", "ellipse", x + width * 0.33, y + height * 0.26, width * 0.34, height * 0.48, secondary, { fill: secondary.fill }),
+        shape("core-mark", "diamond", x + width * 0.44, y + height * 0.40, width * 0.12, height * 0.16, { stroke: accent, fill: "transparent" }),
+      ];
+    }
+    case "target": {
+      return [
+        shape("outer", "ellipse", x + width * 0.08, y + height * 0.06, width * 0.84, height * 0.84, primary, { fill: "transparent" }),
+        shape("middle", "ellipse", x + width * 0.24, y + height * 0.22, width * 0.52, height * 0.52, secondary, { fill: soft }),
+        shape("inner", "ellipse", x + width * 0.39, y + height * 0.37, width * 0.22, height * 0.22, { stroke: accent, fill: accent }),
+        path("cross-x", [[x + width * 0.02, cy], [x + width * 0.98, cy]], stroke),
+        path("cross-y", [[cx, y + height * 0.02], [cx, y + height * 0.98]], stroke),
+      ];
+    }
+    case "bridge": {
+      return [
+        // Two piers, a deck, and the large arch underneath make the object
+        // read as a bridge at a glance instead of three disconnected blocks.
+        shape("left", "rectangle", x + width * 0.13, y + height * 0.40, width * 0.14, height * 0.39, primary, { fill: primary.fill }),
+        shape("middle", "rectangle", x + width * 0.24, y + height * 0.32, width * 0.52, height * 0.11, secondary, { fill: secondary.fill }),
+        shape("right", "rectangle", x + width * 0.73, y + height * 0.40, width * 0.14, height * 0.39, primary, { fill: primary.fill }),
+        path("rail", [[x + width * 0.16, y + height * 0.28], [x + width * 0.50, y + height * 0.28], [x + width * 0.84, y + height * 0.28]], accent),
+        path("left-post", [[x + width * 0.22, y + height * 0.28], [x + width * 0.22, y + height * 0.34]], stroke),
+        path("right-post", [[x + width * 0.78, y + height * 0.28], [x + width * 0.78, y + height * 0.34]], stroke),
+        path("arch", [
+          [x + width * 0.25, y + height * 0.49],
+          [x + width * 0.34, y + height * 0.68],
+          [x + width * 0.50, y + height * 0.76],
+          [x + width * 0.66, y + height * 0.68],
+          [x + width * 0.75, y + height * 0.49],
+        ], accent),
+        path("base", [[x + width * 0.08, y + height * 0.82], [x + width * 0.92, y + height * 0.82]], stroke),
+        path("water", [
+          [x + width * 0.08, y + height * 0.91],
+          [x + width * 0.22, y + height * 0.87],
+          [x + width * 0.36, y + height * 0.91],
+          [x + width * 0.50, y + height * 0.87],
+          [x + width * 0.64, y + height * 0.91],
+          [x + width * 0.78, y + height * 0.87],
+          [x + width * 0.92, y + height * 0.91],
+        ], secondary.stroke),
+      ];
+    }
+    case "lens": {
+      return [
+        // A single glass rim, off-axis highlights, and a double-line handle
+        // read as a magnifying glass instead of a target with a dot in it.
+        shape("glass", "ellipse", x + width * 0.06, y + height * 0.05, width * 0.58, height * 0.58, primary, { fill: soft }),
+        shape("iris", "ellipse", x + width * 0.14, y + height * 0.13, width * 0.42, height * 0.42, secondary, { fill: "transparent" }),
+        shape("pupil", "ellipse", x + width * 0.20, y + height * 0.17, width * 0.12, height * 0.06, { stroke: accent, fill: accent }),
+        path("handle", [[x + width * 0.56, y + height * 0.56], [x + width * 0.94, y + height * 0.94]], accent),
+        path("handle-edge", [[x + width * 0.62, y + height * 0.55], [x + width * 0.99, y + height * 0.89]], stroke),
+        path("glint", [[x + width * 0.18, y + height * 0.20], [x + width * 0.27, y + height * 0.12], [x + width * 0.37, y + height * 0.11]], stroke),
+      ];
+    }
+    case "constellation": {
+      const dots = [[0.18, 0.25], [0.72, 0.16], [0.38, 0.56], [0.83, 0.72]];
+      const points = dots.map(([px, py]) => [x + width * px, y + height * py]);
+      return [
+        path("link-a", [points[0], points[1], points[2]], stroke),
+        path("link-b", [points[2], points[3]], accent),
+        ...points.map(([px, py], index) => shape(`star-${index + 1}`, index === 2 ? "diamond" : "ellipse", px - width * 0.07, py - height * 0.07, width * 0.14, height * 0.14, index % 2 ? secondary : primary, { fill: index === 2 ? accent : soft })),
+        shape("halo", "ellipse", x + width * 0.29, y + height * 0.39, width * 0.18, height * 0.18, { stroke: accent, fill: "transparent" }),
+      ];
+    }
+    case "stack": {
+      return [
+        // Staggered pages and small page marks turn the generic rectangles
+        // into a recognizable stack of documents or layers.
+        shape("back", "rectangle", x + width * 0.21, y + height * 0.08, width * 0.60, height * 0.23, secondary, { fill: secondary.fill }),
+        shape("middle", "rectangle", x + width * 0.10, y + height * 0.37, width * 0.70, height * 0.24, primary, { fill: primary.fill }),
+        shape("front", "rectangle", x + width * 0.20, y + height * 0.68, width * 0.60, height * 0.23, secondary, { fill: soft }),
+        path("spine", [[x + width * 0.21, y + height * 0.08], [x + width * 0.10, y + height * 0.37], [x + width * 0.20, y + height * 0.68]], accent),
+        shape("spine-top", "diamond", x + width * 0.17, y + height * 0.02, width * 0.12, height * 0.12, { stroke: accent, fill: accent }),
+        path("back-lines", [[x + width * 0.31, y + height * 0.16], [x + width * 0.68, y + height * 0.16]], stroke),
+        path("middle-lines", [[x + width * 0.22, y + height * 0.46], [x + width * 0.62, y + height * 0.46]], stroke),
+        path("front-lines", [[x + width * 0.32, y + height * 0.77], [x + width * 0.68, y + height * 0.77]], stroke),
+      ];
+    }
+    case "trail": {
+      const points = [[x + width * 0.06, y + height * 0.76], [x + width * 0.30, y + height * 0.26], [x + width * 0.56, y + height * 0.66], [x + width * 0.94, y + height * 0.18]];
+      return [
+        path("route", points, accent),
+        ...points.map(([px, py], index) => shape(`step-${index + 1}`, index === points.length - 1 ? "diamond" : "ellipse", px - width * 0.08, py - height * 0.08, width * 0.16, height * 0.16, index % 2 ? secondary : primary, { fill: index === points.length - 1 ? accent : soft })),
+        path("underline", [[x + width * 0.10, y + height * 0.92], [x + width * 0.90, y + height * 0.92]], stroke),
+      ];
+    }
+    case "balance": {
+      return [
+        // A slightly sloped beam, hanging cords, and bowl-shaped pans make
+        // the balance readable while retaining a visible sense of tension.
+        path("beam", [[x + width * 0.10, y + height * 0.24], [x + width * 0.90, y + height * 0.31]], accent),
+        path("stem", [[cx, y + height * 0.28], [cx, y + height * 0.84]], stroke),
+        shape("pivot", "diamond", cx - width * 0.08, y + height * 0.20, width * 0.16, height * 0.16, secondary, { fill: accent }),
+        shape("left-pan", "ellipse", x + width * 0.04, y + height * 0.48, width * 0.28, height * 0.18, primary, { fill: primary.fill }),
+        shape("right-pan", "ellipse", x + width * 0.68, y + height * 0.48, width * 0.28, height * 0.18, secondary, { fill: secondary.fill }),
+        path("left-cord", [[x + width * 0.18, y + height * 0.25], [x + width * 0.18, y + height * 0.48]], stroke),
+        path("right-cord", [[x + width * 0.82, y + height * 0.31], [x + width * 0.82, y + height * 0.48]], stroke),
+        path("left-bowl", [[x + width * 0.05, y + height * 0.54], [x + width * 0.10, y + height * 0.72], [x + width * 0.18, y + height * 0.77], [x + width * 0.26, y + height * 0.72], [x + width * 0.31, y + height * 0.54]], accent),
+        path("right-bowl", [[x + width * 0.69, y + height * 0.54], [x + width * 0.74, y + height * 0.72], [x + width * 0.82, y + height * 0.77], [x + width * 0.90, y + height * 0.72], [x + width * 0.95, y + height * 0.54]], accent),
+        path("base", [[x + width * 0.30, y + height * 0.90], [x + width * 0.70, y + height * 0.90]], stroke),
+      ];
+    }
+    default:
+      return [];
+  }
 }
 
 function nodeBlock(id, node, meta, { x, y, width, index, marker = "ellipse", labelSize = RAMP.label, markerSide = "left", flowLane = null } = {}) {
@@ -229,9 +481,35 @@ function metaForBand(band, index) {
   while (nodes.length < 3) nodes.push({ label: ["Context", "Decision", "Result"][nodes.length], note: "" });
   const family = clean(visual.family, families[index % families.length]);
   if (!allowedFamilies.has(family)) throw new Error(`band ${index}: visual.family must be one of ${[...allowedFamilies].join(", ")}`);
+  const focusObject = visual.focusObject == null ? "" : clean(visual.focusObject, "");
+  if (focusObject && !objectKinds.has(focusObject)) {
+    throw new Error(`band ${index}: visual.focusObject must be one of ${[...objectKinds].join(", ")}`);
+  }
+  if (focusObject && !["map", "evidence"].includes(family)) {
+    throw new Error(`band ${index}: visual.focusObject is supported only for map and evidence families`);
+  }
+  const declaredObjects = nodes.filter((node) => node.object).length;
+  if ((declaredObjects || focusObject) && (!explanatoryFamilies.has(family) || family === "illustration")) {
+    throw new Error(`band ${index}: visual.nodes[].object and visual.focusObject require an explanatory semantic family, not ${family}`);
+  }
   const dark = visual.surface === "dark" || (!visual.surface && ["orbit", "tension"].includes(family) && index % 2 === 0);
+  const imageLayout = visual.image?.layout == null ? "side" : clean(visual.image.layout, "side");
+  if (!["side", "annotated"].includes(imageLayout)) {
+    throw new Error(`band ${index}: visual.image.layout must be side or annotated`);
+  }
+  if (imageLayout === "annotated" && family !== "illustration") {
+    throw new Error(`band ${index}: visual.image.layout=annotated requires the illustration family`);
+  }
+  if (imageLayout === "annotated" && visual.data) {
+    throw new Error(`band ${index}: visual.image.layout=annotated cannot be combined with visual.data`);
+  }
+  if (imageLayout === "annotated" && (nodeCount < 2 || nodeCount > 4)) {
+    throw new Error(`band ${index}: annotated illustration requires 2 to 4 live visual nodes`);
+  }
   return {
     family,
+    drawing: normalizeDrawing(visual.drawing, family, index),
+    focusObject,
     dark,
     thesis: clean(visual.thesis, ""),
     focus: clean(visual.focus, band.heading),
@@ -267,6 +545,7 @@ function metaForBand(band, index) {
       })),
     ],
     image: visual.image ?? null,
+    imageLayout,
     bandHeight: band.height,
     nodeCount,
     nodes,
@@ -343,8 +622,10 @@ function assertAuthoredVisibleContent(meta, elements, bandIndex) {
   }
 
   const nodeDriven = new Set(["orbit", "field", "constellation", "evidence", "matrix", "threshold", "map", "pipeline", "journey", "tension"]);
-  const fallbackCount = meta.callouts.length === 0 && ["illustration", "spotlight"].includes(meta.family)
-    ? Math.min(meta.nodeCount, meta.family === "illustration" ? 2 : 4)
+  const fallbackCount = meta.family === "illustration" && meta.imageLayout === "annotated"
+    ? meta.nodeCount
+    : meta.callouts.length === 0 && ["illustration", "spotlight"].includes(meta.family)
+      ? Math.min(meta.nodeCount, meta.family === "illustration" ? 2 : 4)
     : 0;
   const nodeCount = nodeDriven.has(meta.family) ? meta.nodeCount : fallbackCount;
   for (const node of meta.nodes.slice(0, nodeCount)) {
@@ -433,6 +714,14 @@ function dataElements(data, viewport) {
 
 function finish(meta, elements, extra = {}) {
   const textColor = meta.dark ? darkText : "#475569";
+  // Semantic families own their geometry. The explanatory-scene lane handles
+  // authored object layouts explicitly, while legacy families keep their
+  // measured coordinates intact so connectors cannot be shifted into labels.
+  if (meta.drawing) {
+    const reserved = reserveDrawingZone(elements);
+    elements.length = 0;
+    elements.push(...reserved, ...nativeDrawing(meta));
+  }
   elements.push(...annotationElements(meta, { y: 0.57 }));
   const editorialParts = [
     meta.explanation,
@@ -515,7 +804,9 @@ function conceptSpotlight(meta) {
     elements.push(...semanticCalloutShape(`callout-${index + 1}`, callout, x, y, 0.29, 0.04, colors, RAMP.note));
     if (index < connectorBudget) {
       const start = [x + 0.011, y + 0.011];
-      elements.push(routedArrow(`spotlight-arrow-${index + 1}`, [start, [start[0], 0.445], [0.50, 0.445]], stroke));
+      const routeY = 0.42;
+      const route = [start, [start[0], routeY], [0.50, routeY]];
+      elements.push(routedArrow(`spotlight-arrow-${index + 1}`, route, stroke));
     }
   });
   return finish(meta, elements);
@@ -525,28 +816,31 @@ function conceptConstellation(meta) {
   const elements = thesisLine(meta);
   const stroke = meta.dark ? "#94a3b8" : "#64748b";
   elements.push(text("constellation-focus", 0.36, meta.thesis ? 0.12 : 0.04, meta.focus, RAMP.note, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.30 }));
-  const positions = [[0.08, 0.21], [0.38, 0.17], [0.68, 0.21], [0.14, 0.50], [0.48, 0.45], [0.76, 0.51]];
+  const positions = [[0.08, 0.29], [0.38, 0.27], [0.68, 0.29], [0.08, 0.50], [0.38, 0.45], [0.68, 0.51]];
   const nodes = meta.nodes.slice(0, Math.min(meta.nodeCount, positions.length));
-  const anchors = positions.slice(0, nodes.length).map(([x, y]) => nodeAnchor(x, y, 0.24, x < 0.5 ? "right" : "left"));
+  const anchors = positions.slice(0, nodes.length).map(([x, y]) => [x + 0.011, y + 0.017]);
+  const upperRail = 0.215;
   const routes = [];
   if (anchors.length >= 2) {
-    routes.push([anchors[0], [anchors[0][0], 0.10], [anchors[1][0], 0.10], anchors[1]]);
-    if (anchors.length === 3) routes.push([anchors[1], anchors[2]]);
+    routes.push([anchors[0], [anchors[0][0], upperRail], [anchors[1][0], upperRail], anchors[1]]);
+  }
+  if (anchors.length >= 3) {
+    const route = [anchors[1], [anchors[1][0], 0.34], [anchors[2][0], 0.34], anchors[2]];
+    if (anchors.length >= 5) route.push([anchors[2][0], 0.40], [anchors[4][0], 0.40], anchors[4]);
+    routes.push(route);
   }
   if (anchors.length >= 4) {
-    const junction = anchors[4] ?? anchors[3];
-    if (anchors.length === 4) {
-      routes.push([anchors[1], anchors[2], [0.95, 0.10], [0.95, anchors[3][1]], anchors[3]]);
+    const route = [anchors[3], [anchors[3][0], 0.42]];
+    if (anchors.length >= 6) {
+      route.push([anchors[2][0], 0.42], anchors[5]);
     } else {
-      routes.push([anchors[1], anchors[2], [anchors[2][0], 0.10], [0.95, 0.10], [0.95, 0.40], [junction[0], 0.40]]);
-      const bottom = [anchors[3], [anchors[3][0], 0.40], [junction[0], 0.40], junction];
-      if (anchors[5]) bottom.push([anchors[5][0], 0.40], anchors[5]);
-      routes.push(bottom);
+      route.push([0.02, 0.42], [0.02, anchors[0][1]], anchors[0]);
     }
+    routes.push(route);
   }
   routes.slice(0, 3).forEach((points, index) => elements.push(routedLine(`constellation-link-${index + 1}`, points, stroke)));
   nodes.forEach((node, index) => elements.push(...nodeBlock(`star-${index + 1}`, node, meta, {
-    x: positions[index][0], y: positions[index][1], width: 0.24, index, markerSide: positions[index][0] < 0.5 ? "right" : "left",
+    x: positions[index][0], y: positions[index][1], width: 0.24, index, markerSide: "left",
   })));
   return finish(meta, elements);
 }
@@ -554,20 +848,35 @@ function conceptConstellation(meta) {
 function conceptEvidence(meta) {
   const elements = thesisLine(meta);
   const stroke = meta.dark ? "#94a3b8" : "#64748b";
-  const positions = [[0.05, 0.18], [0.69, 0.18], [0.05, 0.48], [0.69, 0.48]];
+  const positions = meta.drawing
+    ? [[0.05, 0.24], [0.62, 0.24], [0.05, 0.49], [0.62, 0.49]]
+    : [[0.05, 0.18], [0.69, 0.18], [0.05, 0.48], [0.69, 0.48]];
+  const nodeWidth = meta.drawing ? 0.18 : 0.25;
   const nodes = meta.nodes.slice(0, Math.min(meta.nodeCount, positions.length));
   const anchors = positions.slice(0, nodes.length).map(([x, y]) => [x + 0.013, y + 0.018]);
-  if (anchors.length > 0) elements.push(routedLine("evidence-link-1", [anchors[0], [anchors[0][0], 0.39], [0.49, 0.39]], stroke));
-  if (anchors.length > 1) elements.push(routedLine("evidence-link-2", [anchors[1], [anchors[1][0], 0.39], [0.53, 0.39]], stroke));
-  if (anchors.length === 3) elements.push(routedLine("evidence-link-3", [anchors[2], [anchors[2][0], 0.67], [0.49, 0.67], [0.49, 0.39]], stroke));
+  if (anchors.length > 0) elements.push(routedLine("evidence-link-1", [anchors[0], [anchors[0][0], 0.43], [0.49, 0.43]], stroke));
+  if (anchors.length > 1) elements.push(routedLine("evidence-link-2", [anchors[1], [anchors[1][0], 0.43], [0.53, 0.43]], stroke));
+  if (anchors.length === 3) elements.push(routedLine("evidence-link-3", [anchors[2], [anchors[2][0], 0.67], [0.49, 0.67], [0.49, 0.43]], stroke));
   if (anchors.length === 4) elements.push(routedLine("evidence-link-3", [anchors[2], [anchors[2][0], 0.67], [anchors[3][0], 0.67], anchors[3]], stroke));
-  elements.push(mark("claim-mark", "diamond", 0.49, 0.37, 0.04, 0.04, {
+  // The upper evidence routes terminate on the claim diamond's centre. Keep
+  // the marker on the same rail as those links so the stroke never crosses the
+  // claim label above it.
+  elements.push(mark("claim-mark", "diamond", 0.49, 0.41, 0.04, 0.04, {
     stroke: meta.dark ? "#f8fafc" : "#047857", fill: "transparent",
   }));
-  elements.push(text("claim", 0.34, 0.27, meta.focus, 30, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.32 }));
+  elements.push(text(
+    "claim",
+    meta.drawing ? 0.05 : 0.30,
+    meta.drawing ? 0.10 : 0.23,
+    meta.focus,
+    30,
+    meta.dark ? darkText : lightText,
+    "prose",
+    { beautidrawMaxWidth: meta.drawing ? 0.70 : 0.22 },
+  ));
   nodes.forEach((source, index) => {
     const [x, y] = positions[index];
-    elements.push(...nodeBlock(`evidence-${index + 1}`, source, meta, { x, y, width: 0.25, index }));
+    elements.push(...nodeBlock(`evidence-${index + 1}`, source, meta, { x, y, width: nodeWidth, index }));
   });
   return finish(meta, elements);
 }
@@ -580,7 +889,7 @@ function conceptThreshold(meta) {
   elements.push(line("threshold-axis-bottom", 0.50, 0.53, 0.01, 0.05, [[0.5, 0], [0.5, 1]], stroke));
   if (meta.axisXAuthored) elements.push(text("threshold-axis-left", 0.09, 0.10, meta.axisX, RAMP.note, textColor, "prose", { beautidrawMaxWidth: 0.30 }));
   if (meta.axisYAuthored) elements.push(text("threshold-axis-right", 0.61, 0.10, meta.axisY, RAMP.note, textColor, "prose", { beautidrawMaxWidth: 0.30 }));
-  elements.push(text("threshold-focus", 0.36, 0.16, meta.focus, RAMP.note, textColor, "prose", { beautidrawMaxWidth: 0.30 }));
+  elements.push(text("threshold-focus", 0.32, 0.11, meta.focus, RAMP.note, textColor, "prose", { beautidrawMaxWidth: 0.20 }));
   const zones = [
     ["left-zone", meta.left, 0.08, 0.30, "rectangle"],
     ["threshold", meta.middle, 0.39, 0.20, "diamond"],
@@ -607,6 +916,7 @@ async function conceptIllustration(meta) {
   const pixelHeight = bytes.readUInt32BE(20);
   const imageAspect = pixelWidth / pixelHeight;
   const dataMode = Boolean(meta.data);
+  const annotated = !dataMode && meta.imageLayout === "annotated";
   const dataViewportWidth = 0.68;
   const dataViewportGutter = 0.03;
   const dataViewportMargin = 0.03;
@@ -614,13 +924,27 @@ async function conceptIllustration(meta) {
   const dataImage = dataMode
     ? dataImageGeometry({ pixelWidth, pixelHeight, bodyHeight: meta.bandHeight, side })
     : null;
-  let height = dataImage?.height ?? 0.50;
-  let width = dataImage?.width ?? imageAspect * height / ((PAGE_WIDTH - 2 * BODY_INSET) / meta.bandHeight);
-  if (!dataMode && width > 0.52) { width = 0.52; height = width * ((PAGE_WIDTH - 2 * BODY_INSET) / meta.bandHeight) / imageAspect; }
-  const x = dataImage?.x ?? (side === "left" ? 0.03 : 0.97 - width);
-  const y = (1 - height) / 2;
-  const textX = side === "left" ? (dataMode ? Math.max(0.30, x + width + 0.03) : Math.max(0.56, x + width + 0.02)) : 0.05;
-  const textWidth = Math.min(dataMode ? dataViewportWidth : 0.40, 0.97 - textX);
+  const bodyAspect = (PAGE_WIDTH - 2 * BODY_INSET) / meta.bandHeight;
+  let height = dataImage?.height ?? 0.62;
+  let width = dataImage?.width ?? imageAspect * height / bodyAspect;
+  if (!dataMode) {
+    // Give the scene the main visual weight. The old fixed 0.50-height
+    // treatment became a small thumbnail on wide, short frames. A bounded
+    // physical height keeps the title and editorial copy clear while allowing
+    // taller illustration bands to grow toward half the canvas width.
+    const maxImageWidth = 0.56;
+    const maxImageHeight = 0.62;
+    width = Math.min(maxImageWidth, width);
+    height = Math.min(maxImageHeight, width * bodyAspect / imageAspect);
+    width = height * imageAspect / bodyAspect;
+  }
+  const x = dataImage?.x ?? (side === "left" ? 0.035 : 0.965 - width);
+  // Keep the hero above the shared editorial footer emitted by finish().
+  const y = dataImage?.y ?? 0.12;
+  const textX = annotated
+    ? (side === "left" ? 0.62 : 0.05)
+    : side === "left" ? (dataMode ? Math.max(0.30, x + width + 0.03) : Math.max(0.56, x + width + 0.025)) : 0.05;
+  const textWidth = annotated ? 0.33 : Math.min(dataMode ? dataViewportWidth : 0.39, 0.965 - textX);
   const textColor = meta.dark ? darkText : lightText;
   const mutedText = meta.dark ? "#cbd5e1" : "#475569";
   const callouts = meta.callouts.length
@@ -637,6 +961,24 @@ async function conceptIllustration(meta) {
   if (!dataMode) {
     if (meta.thesis) elements.push(text("thesis", textX, 0.06, meta.thesis, 29, textColor, "prose", { beautidrawMaxWidth: textWidth }));
     elements.push(text("focus", textX, meta.thesis ? 0.18 : 0.08, meta.focus, RAMP.label, textColor, "prose", { beautidrawMaxWidth: textWidth }));
+    if (annotated) {
+      const nodeY = [0.29, 0.39, 0.49, 0.59];
+      meta.nodes.slice(0, meta.nodeCount).forEach((node, index) => {
+        const labelId = `annotated-node-${index + 1}-label`;
+        const y = nodeY[index];
+        elements.push(text(labelId, textX, y, node.label, RAMP.label, colorFor(meta, index + 1, meta.dark).stroke, "prose", { beautidrawMaxWidth: textWidth }));
+        if (node.note) elements.push(text(
+          `annotated-node-${index + 1}-note`,
+          textX,
+          y + 0.052,
+          node.note,
+          RAMP.note,
+          textColor,
+          "prose",
+          { beautidrawMaxWidth: textWidth, beautidrawBelowTextId: labelId, beautidrawBelowTextGap: 0.012 },
+        ));
+      });
+    }
   }
   if (dataMode) {
     const header = [meta.thesis, meta.focus].filter(Boolean).join("  •  ");
@@ -652,9 +994,9 @@ async function conceptIllustration(meta) {
       { beautidrawMaxWidth: headerGeometry.maxWidth },
     ));
   }
-  if (!dataMode) elements.push(...annotationElements(meta, { x: textX, y: 0.52, maxWidth: textWidth }));
-  else elements.push(...annotationElements(meta, { x: side === "left" ? 0.03 : 0.73, y: 0.22, maxWidth: 0.24 }));
-  if (!dataMode) callouts.slice(0, 2).forEach((callout, index) => {
+  if (!dataMode && !annotated) elements.push(...annotationElements(meta, { x: textX, y: 0.52, maxWidth: textWidth }));
+  else if (dataMode) elements.push(...annotationElements(meta, { x: side === "left" ? 0.03 : 0.73, y: 0.22, maxWidth: 0.24 }));
+  if (!dataMode && !annotated) callouts.slice(0, 2).forEach((callout, index) => {
     elements.push(...semanticCalloutShape(`callout-${index + 1}`, callout, textX, 0.28 + index * 0.18, textWidth, 0.04, colorFor(meta, index + 1, meta.dark), RAMP.note));
   });
   if (dataViewport) elements.push(...dataElements(meta.data, dataViewport));
@@ -676,13 +1018,14 @@ async function conceptIllustration(meta) {
       meta.example ? `Example — ${meta.example}` : "",
       meta.tradeoff ? `Boundary — ${meta.tradeoff}` : "",
       ...meta.evidence.map((item) => `Evidence — ${item}`),
+      ...(annotated ? meta.callouts.map((callout) => `Callout — ${callout.label}${callout.note ? `: ${callout.note}` : ""}`) : []),
     ].filter(Boolean);
     if (editorialParts.length) elements.push(text("explanation", 0.05, 0.76, editorialParts.join("  •  "), 28, mutedText, "prose", { beautidrawMaxWidth: 0.90 }));
   if (meta.inspect) elements.push(text("inspect", 0.05, footerInspectY(meta), `Inspect: ${meta.inspect}`, 23, mutedText, "mono", { beautidrawMaxWidth: 0.90 }));
   }
   return { lane: "composed", surfaceColor: meta.dark ? darkSurface : lightSurface, image: {
     file: meta.image.file, path: meta.image.path, mode: "side", use: clean(meta.image.use, meta.caption),
-    description: clean(meta.image.description, ""), x, y, width, height, opacity: 100,
+    description: clean(meta.image.description, ""), layout: meta.imageLayout, x, y, width, height, opacity: 100,
     ...(dataMode ? { anchorBelow: "data-header", side } : {}),
   }, elements };
 }
@@ -728,15 +1071,16 @@ function conceptJourney(meta) {
   const elements = thesisLine(meta);
   const axisColor = meta.dark ? "#94a3b8" : "#64748b";
   elements.push(text("journey-focus", 0.36, 0.12, meta.focus, RAMP.note, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.30 }));
-  elements.push(line("journey-axis", 0.07, 0.44, 0.86, 0.01, [[0, 0.5], [1, 0.5]], axisColor));
+  const journeyEnd = meta.drawing ? 0.70 : 0.92;
+  elements.push(line("journey-axis", 0.07, 0.44, journeyEnd - 0.07, 0.01, [[0, 0.5], [1, 0.5]], axisColor));
   const nodes = meta.nodes.slice(0, Math.min(meta.nodeCount, 6));
   nodes.forEach((node, index) => {
-    const x = 0.08 + index * (0.84 / Math.max(nodes.length - 1, 1));
+    const x = 0.08 + index * ((journeyEnd - 0.08) / Math.max(nodes.length - 1, 1));
     const y = index % 2 ? 0.50 : 0.20;
     elements.push(mark(`moment-${index + 1}-axis-mark`, "ellipse", x - 0.014, 0.425, 0.028, 0.028, colorFor(meta, index, meta.dark)));
     elements.push(...sequenceNode(`moment-${index + 1}`, node, meta, { x: Math.max(0.01, x - 0.11), y, width: 0.22, index, marker: "rectangle", labelSize: RAMP.note }));
     if (index < nodes.length - 1) {
-      const nextX = 0.08 + (index + 1) * (0.84 / Math.max(nodes.length - 1, 1));
+      const nextX = 0.08 + (index + 1) * ((journeyEnd - 0.08) / Math.max(nodes.length - 1, 1));
       elements.push(arrowBetween(`journey-arrow-${index + 1}`, x + 0.014, 0.439, nextX - 0.014, 0.439, axisColor));
     }
   });
@@ -755,9 +1099,9 @@ function conceptTension(meta) {
   elements.push(mark("outcome-mark", "ellipse", 0.49, 0.57, 0.04, 0.04, colorFor(meta, 3, meta.dark)));
   elements.push(text("outcome", 0.35, 0.62, meta.decision, RAMP.label, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.30 }));
   if (meta.nodeCount > 3 && meta.decisionAuthored) {
-    elements.push(text("outcome-source", 0.68, 0.50, meta.nodes[3].label, RAMP.note, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.24 }));
-    if (meta.nodes[3].note) elements.push(text("outcome-source-note", 0.68, 0.65, meta.nodes[3].note, RAMP.note, meta.dark ? "#cbd5e1" : "#475569", "prose", {
-      beautidrawMaxWidth: 0.24,
+    elements.push(text("outcome-source", 0.68, 0.44, meta.nodes[3].label, RAMP.note, meta.dark ? darkText : lightText, "prose", { beautidrawMaxWidth: 0.24 }));
+    if (meta.nodes[3].note) elements.push(text("outcome-source-note", 0.68, 0.55, meta.nodes[3].note, RAMP.note, meta.dark ? "#cbd5e1" : "#475569", "prose", {
+      beautidrawMaxWidth: 0.30,
       beautidrawBelowTextId: "outcome-source",
       beautidrawBelowTextGap: 0.018,
     }));
@@ -827,7 +1171,13 @@ async function buildComposition(band, index) {
     await copyFile(source, staged);
     meta.image = { ...meta.image, file: stagedRelative, path: meta.image.file };
   }
-  const composition = await conceptBuilders[meta.family](meta);
+  const hasExplanatoryObjects = Boolean(meta.focusObject || meta.nodes.some((node) => node.object));
+  const composition = hasExplanatoryObjects
+    ? explanatoryScene(meta, {
+      text,
+      line,
+    })
+    : await conceptBuilders[meta.family](meta);
   assertAuthoredVisibleContent(meta, composition.elements, index);
   return { band: index, ...composition };
 }

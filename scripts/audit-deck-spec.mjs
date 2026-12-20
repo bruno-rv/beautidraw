@@ -229,7 +229,8 @@ for (const [index, band] of bands.entries()) {
     const connectors = elements.filter((element) =>
       (element.type === "arrow" || element.type === "line")
       && !element.customData?.beautidrawDataLink
-      && !element.customData?.semanticKind,
+      && !element.customData?.semanticKind
+      && !(element.type === "line" && element.customData?.beautidrawDrawing === true),
     ).length;
     const family = visual?.family;
     const maxConnectors = sequentialFamilies.has(family) ? 7 : 3;

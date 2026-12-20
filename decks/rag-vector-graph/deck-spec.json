@@ -5,21 +5,21 @@
   "bands": [
     {
       "heading": "RAG means relevance-selected evidence",
-      "deck": "A generation architecture, not a synonym for every external tool call",
+      "deck": "Can I carry unused leave into next year?",
       "pattern": "canvas",
       "accent": "blue",
       "relation": "causal",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "illustration",
         "surface": "light",
-        "thesis": "RAG is an architecture for relevance-selected evidence, not a synonym for every tool call.",
-        "focus": "Question → candidate space → selected evidence → grounded answer",
+        "thesis": "RAG answers policy questions by selecting evidence before generation.",
+        "focus": "A question narrows a handbook into one citable passage.",
         "caption": "A query filters a large collection down to a compact context bundle.",
-        "explanation": "RAG ranks a large candidate space by relevance, then places selected passages beside the question so generation is constrained by evidence.",
-        "example": "Rank handbook sections for a PTO question and cite the matching passage instead of guessing.",
-        "tradeoff": "A keyed lookup or action tool can return text without ranking evidence.",
-        "inspect": "rank(query, corpus) then cite selected ids",
+        "explanation": "A ranking step narrows many handbook passages into evidence the model can quote.",
+        "example": "For PTO carry-over, retrieve the effective policy section and show its exception.",
+        "tradeoff": "Lookup returns state quickly, but it cannot choose among competing policy passages.",
+        "inspect": "rank query, cite passage ids",
         "nodes": [
           {
             "label": "User question",
@@ -45,13 +45,13 @@
         "callouts": [
           {
             "kind": "boundary",
-            "label": "Not every tool call",
-            "note": "Lookup is not ranking."
+            "label": "Funnel",
+            "note": "The wide intake narrows to highlighted passages."
           },
           {
             "kind": "inspect",
-            "label": "Trace ids",
-            "note": "check selected chunks"
+            "label": "Selected passage",
+            "note": "The highlighted sheet becomes the context."
           }
         ],
         "image": {
@@ -64,39 +64,41 @@
     },
     {
       "heading": "RAG versus a generic tool call",
-      "deck": "The same call-and-return mechanics can serve different architectural roles",
+      "deck": "Which call should search evidence, read state, or change state?",
       "pattern": "canvas",
       "accent": "amber",
-      "height": 760,
+      "height": 940,
       "visual": {
-        "family": "threshold",
+        "family": "illustration",
         "surface": "light",
-        "thesis": "Shared plumbing is not the architecture; only relevance search selects evidence.",
-        "focus": "Lookup, relevance search, and action sit on different roles",
+        "thesis": "The role of a call depends on how it chooses or changes information.",
+        "focus": "A PTO lookup, handbook search, and leave update return different guarantees.",
         "caption": "Only the middle path chooses evidence from a large candidate space.",
-        "left": "Known lookup",
-        "middle": "Relevance search",
-        "right": "Action tool",
-        "axisX": "fixed key → large candidate space",
-        "axisY": "relevance selection effort ↑",
+        "image": {
+          "file": "assets/lookup-search-action.png",
+          "side": "left",
+          "layout": "annotated",
+          "use": "Show one known employee record lookup, a handbook passage search, and a deliberate leave-state update.",
+          "description": "A library workbench connects a card-catalog employee record, a magnified handbook clause, and a stamped leave calendar."
+        },
         "nodes": [
           {
-            "label": "Known lookup",
-            "note": "Fetch one current value by a known key"
+            "label": "Drawer · Known record",
+            "note": "Fetch employee 4821's current PTO balance by a known key"
           },
           {
-            "label": "Relevance search",
-            "note": "Rank a large space and keep the best evidence"
+            "label": "Magnifier · Relevance search",
+            "note": "Search handbook passages and keep the rule that fits"
           },
           {
-            "label": "Action tool",
-            "note": "Create, update, or trigger a side effect"
+            "label": "Stamp · State change",
+            "note": "Change leave state or trigger a side effect"
           }
         ],
-        "explanation": "A retrieval step is RAG when it searches a large knowledge space, selects by relevance, and grounds generation. Fetching a known row or invoking a capability is a different role.",
-        "example": "Employee 4821's vacation balance is a keyed lookup; which PTO rule applies is a relevance search.",
-        "tradeoff": "Returning text from a tool does not make the call RAG if no ranking occurred.",
-        "inspect": "classify(call): lookup | retrieve | action"
+        "explanation": "A lookup addresses a known key, retrieval ranks candidates, and an action changes external state.",
+        "example": "Employee 4821's balance is a lookup; the carry-over rule needs handbook search.",
+        "tradeoff": "Treating every text response as retrieval hides missing ranking and weak evidence.",
+        "inspect": "classify call role"
       }
     },
     {
@@ -109,28 +111,28 @@
           "label": "Policy question",
           "tone": "green",
           "items": [
-            "Many sections could match",
-            "Rank the relevant passages",
-            "Use those passages to explain",
-            "Cite the policy source"
+            "Which PTO rule applies to carry-over?",
+            "Rank handbook passages by relevance",
+            "Use the selected passage to explain",
+            "Cite its section and effective date"
           ]
         },
         {
           "label": "Dependency question",
           "tone": "violet",
           "items": [
-            "Start from a known entity",
-            "Traverse linked systems or owners",
-            "Return the relevant subgraph",
-            "Explain the path and impact"
+            "What breaks if billing-db fails?",
+            "Traverse depends_on links",
+            "Return the impacted services",
+            "Explain the path and owners"
           ]
         },
         {
           "label": "Current balance",
           "tone": "amber",
           "items": [
-            "The employee record is known",
-            "Read one current field",
+            "What is employee 4821's balance now?",
+            "Read one current record field",
             "No corpus ranking is needed",
             "This is lookup, not RAG"
           ]
@@ -139,61 +141,66 @@
     },
     {
       "heading": "Two pipelines, one handoff",
-      "deck": "Offline preparation shapes what the online answer can recover",
+      "deck": "What must happen before the model can answer from a handbook?",
       "pattern": "canvas",
       "accent": "green",
       "relation": "causal",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "pipeline",
-        "surface": "light",
-        "thesis": "Offline preparation decides what the live question can recover later.",
-        "focus": "Load → split → embed → query → retrieve",
+        "surface": "dark",
+        "thesis": "Indexing choices determine which evidence remains recoverable at query time.",
+        "focus": "The index stores vectors; the query searches that shared space.",
         "caption": "Indexing work and live retrieval meet at one evidence handoff.",
-        "explanation": "Sources are split and stored as vectors with metadata. At query time the question is embedded in the same space, then selected evidence is assembled for generation.",
-        "example": "A policy PDF is chunked overnight; a morning question retrieves those chunks instead of rereading the file.",
-        "tradeoff": "Bad splits or stale embeddings cannot be repaired by a clever prompt at answer time.",
-        "inspect": "inspect index.chunks then query.embed()",
+        "explanation": "The source becomes chunks and vectors before a live question can retrieve anything.",
+        "example": "Tonight's PTO PDF yields passages that tomorrow's question can rank and cite.",
+        "tradeoff": "A bad split or stale index leaves answer-time prompting with nothing trustworthy.",
+        "inspect": "inspect chunks and query embedding",
         "nodes": [
           {
             "label": "Load sources",
-            "note": "Bring in approved PDFs, notes, pages, or tables"
+            "note": "Bring in the handbook PDF and approved source records",
+            "object": "archive"
           },
           {
             "label": "Split ideas",
-            "note": "Create focused chunks without cutting meaning in half"
+            "note": "Cut the PTO policy into focused passages without losing headings",
+            "object": "chunks"
           },
           {
             "label": "Embed + store",
-            "note": "Save vectors beside text, source identity, and metadata"
+            "note": "Save one vector per passage with source and effective-date metadata",
+            "object": "index"
           },
           {
-            "label": "Embed the question",
-            "note": "Represent the live query in the same semantic space"
+            "label": "Corpus · Embed query",
+            "note": "Represent the employee's PTO question in the same space",
+            "object": "query"
           },
           {
             "label": "Retrieve + generate",
-            "note": "Select evidence, assemble context, and ground the answer"
+            "note": "Select the matching rule, cite it, and ground the answer",
+            "object": "answer"
           }
         ]
       }
     },
     {
       "heading": "A vector is a point in meaning space",
-      "deck": "Text becomes geometry so related ideas can be found without matching words",
+      "deck": "Why can two differently worded questions find the same passage?",
       "pattern": "canvas",
       "accent": "violet",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "illustration",
         "surface": "light",
-        "thesis": "A vector is a learned position so nearby text can match without shared wording.",
-        "focus": "Text → chunk → embedding → neighborhood → top K",
+        "thesis": "Embeddings place related meanings near one another in a learned space.",
+        "focus": "Meaning similarity survives when wording changes.",
         "caption": "Documents sit by semantic proximity; the query reveals its nearest neighbors.",
-        "explanation": "Each chunk is mapped to a numeric position that represents meaning, so paraphrases can rank above unrelated exact wording.",
-        "example": "A leftover-vacation query can retrieve a PTO accrual paragraph that never says leftover.",
-        "tradeoff": "Geometry is learned; rare identifiers still need lexical backup.",
-        "inspect": "cosine(query_vec, chunk_vec) for top-k",
+        "explanation": "A chunk becomes a position, so semantic neighbors can meet without sharing exact words.",
+        "example": "Leftover leave can retrieve an accrual paragraph that never uses the word leftover.",
+        "tradeoff": "Learned proximity helps paraphrases, while rare identifiers still need exact matching.",
+        "inspect": "compare query and chunk vectors",
         "nodes": [
           {
             "label": "Text",
@@ -219,13 +226,13 @@
         "callouts": [
           {
             "kind": "example",
-            "label": "Neighbors by meaning",
-            "note": "Leave and PTO can sit nearby."
+            "label": "Nearby meanings",
+            "note": "The query ring sits beside semantically related documents."
           }
         ],
         "image": {
           "file": "assets/vector-meaning-space.png",
-          "side": "left",
+          "side": "right",
           "use": "Show documents placed by semantic proximity in vector space, with a query revealing its neighborhood.",
           "description": "Documents are positioned by semantic meaning rather than spelling, with one query vector locating nearest neighbors."
         }
@@ -233,15 +240,15 @@
     },
     {
       "heading": "Chunking controls signal quality",
-      "deck": "The chunk is the unit of retrieval, context, cost, and possible confusion",
+      "deck": "Hypothetical handbook excerpt — how much policy text should one chunk carry?",
       "pattern": "canvas",
       "accent": "blue",
-      "height": 760,
+      "height": 940,
       "visual": {
         "family": "tension",
         "surface": "light",
-        "thesis": "The chunk is the unit of retrieval, context cost, and possible confusion.",
-        "focus": "Too small versus too large, with a balanced start",
+        "thesis": "Hypothetical policy windows trade retrieval precision against the context needed to explain a rule.",
+        "focus": "Three windows show where a policy fragment becomes usable.",
         "caption": "Split size decides whether a hit carries enough meaning without mixing topics.",
         "left": "Too small",
         "middle": "Balanced start",
@@ -250,25 +257,24 @@
         "nodes": [
           {
             "label": "Too small",
-            "note": "Precise signal, missing surrounding meaning"
+            "note": "“Up to five days…” — the fragment omits the carry-over condition",
+            "object": "chunks"
           },
           {
             "label": "Balanced start",
-            "note": "Near 800 characters with overlap and heading respect"
+            "note": "“Up to five days carry over until March.” — rule and deadline stay together",
+            "object": "window"
           },
           {
             "label": "Too large",
-            "note": "More context, weaker focus, mixed topics"
-          },
-          {
-            "label": "Tune",
-            "note": "Judge splits against real retrieval tests"
+            "note": "“Carry-over, payroll and sick leave in one hit.” — unrelated sections collide",
+            "object": "archive"
           }
         ],
-        "explanation": "Tiny chunks orphan the why; huge chunks mix topics and dilute the vector. Start near 800 characters with overlap, then tune against retrieval tests.",
-        "example": "A 120-character fragment citing see section 4 cannot explain the policy; a 4-page chunk buries the clause.",
-        "tradeoff": "Overlap helps continuity but multiplies storage and near-duplicate hits.",
-        "inspect": "compare chunk sizes against retrieval hits"
+        "explanation": "A fragment loses its why, while a giant window mixes topics; the middle keeps one rule together.",
+        "example": "For PTO carry-over, keep the heading, rule, and exception in one hypothetical window.",
+        "tradeoff": "Overlap preserves continuity but stores repeated text and increases retrieval noise.",
+        "inspect": "compare boundary recall and noise"
       }
     },
     {
@@ -276,36 +282,42 @@
       "deck": "A good answer depends on both the search space and the amount of evidence returned",
       "pattern": "canvas",
       "accent": "amber",
-      "height": 760,
+      "height": 940,
       "visual": {
-        "family": "matrix",
+        "family": "illustration",
         "surface": "light",
-        "focus": "Quality dials",
+        "thesis": "Quality comes from coordinating representation, filters, candidate count, and verification.",
+        "focus": "Four controls shape the evidence bundle.",
         "caption": "Metadata filters, similarity, top-k, and rerank are independent controls.",
-        "axisX": "narrow → wide pool",
-        "axisY": "rank effort ↑",
+        "image": {
+          "file": "assets/retrieval-controls.png",
+          "side": "right",
+          "layout": "annotated",
+          "use": "Show mixed candidate pages entering a sieve, a dial changing the cut, and a short ranked tray of retained evidence.",
+          "description": "A paper-sorting machine filters competing records and delivers a small ranked set under an inspection lamp."
+        },
         "nodes": [
           {
-            "label": "Embed query",
-            "note": "same vector space"
+            "label": "Hopper · Candidates",
+            "note": "Feed the PTO question into the corpus to form the initial candidate set"
           },
           {
-            "label": "Filter metadata",
-            "note": "source, date, tenant"
+            "label": "Sieve · Filter metadata",
+            "note": "Keep the current handbook and the employee's tenant"
           },
           {
-            "label": "Choose Top K",
-            "note": "too few or too many"
+            "label": "Dial · Choose Top K",
+            "note": "Return enough passages to cover the rule and its exception"
           },
           {
-            "label": "Rerank",
-            "note": "drop weak evidence"
+            "label": "Tray · Rerank",
+            "note": "Drop a plausible paragraph that does not answer the question"
           }
         ],
-        "explanation": "Embedding the question is only the start. Metadata filters shrink the candidate set, top-k sizes context, and reranking prefers similar, useful passages.",
-        "example": "A tenant filter removes another team's docs; raising k from 4 to 20 can bury the right clause.",
-        "tradeoff": "Wide recall without rerank floods the window; tight filters can hide the only source.",
-        "inspect": "log(k, filters, rerank_scores) per query"
+        "explanation": "Embedding finds candidates, filters narrow scope, top-k sets context size, and reranking checks usefulness.",
+        "example": "A tenant filter removes another team's handbook before top-k and rerank score the survivors.",
+        "tradeoff": "Broad recall can bury the answer, while tight filters can hide the only source.",
+        "inspect": "log filters k and rerank scores"
       }
     },
     {
@@ -318,18 +330,18 @@
           "label": "Postgres + pgvector",
           "tone": "blue",
           "items": [
-            "Familiar SQL tables and joins",
-            "Vectors beside normal columns",
-            "Useful when relational data already dominates"
+            "Employee and policy tables stay familiar",
+            "Vectors sit beside normal columns",
+            "Retrieve PTO passages with SQL filters"
           ]
         },
         {
           "label": "Qdrant",
           "tone": "violet",
           "items": [
-            "Purpose-built vector search",
-            "Payload filters beside embeddings",
-            "Good fit for chunk retrieval at scale"
+            "One point represents each policy chunk",
+            "Payload filters carry team and date",
+            "Rank semantic neighbors at scale"
           ]
         },
         {
@@ -337,28 +349,28 @@
           "tone": "amber",
           "items": [
             "Rank relevant evidence → RAG-capable",
-            "Fetch one known row → lookup",
-            "Same storage technology, different purpose"
+            "Fetch employee 4821's row → lookup",
+            "Same storage, different purpose"
           ]
         }
       ]
     },
     {
       "heading": "Graph databases model connections directly",
-      "deck": "The answer may depend on a path through entities, not on the nearest paragraph",
+      "deck": "When does the answer live on a path instead of a paragraph?",
       "pattern": "canvas",
       "accent": "green",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "illustration",
         "surface": "light",
-        "thesis": "Some answers live on named paths between entities, not in nearest paragraphs.",
-        "focus": "Entity → relationship → properties → traverse → impact path",
+        "thesis": "Graph retrieval follows named relationships to explain connected impact.",
+        "focus": "Entities and links reveal who depends on billing-db.",
         "caption": "A question follows directed links to connected evidence across hops.",
-        "explanation": "Graph retrieval stores entities and typed links. A question starts at a known node and walks those links, so the answer can be a path rather than a nearby paragraph.",
-        "example": "Which services fail if billing-db dies? is answered by traversing depends_on links.",
-        "tradeoff": "If the relationship is missing, traversal cannot invent the path prose might mention.",
-        "inspect": "MATCH (n)-[r]->(m) RETURN path LIMIT 8",
+        "explanation": "A graph starts at a known entity and walks typed edges, returning a path the reader can inspect.",
+        "example": "Traverse depends_on from billing-db to list services that fail with the database.",
+        "tradeoff": "Missing edges block traversal, even when the relationship appears in prose.",
+        "inspect": "MATCH p=(s)-[:DEPENDS_ON]->({name:'billing-db'}) RETURN p",
         "nodes": [
           {
             "label": "Entity",
@@ -384,8 +396,8 @@
         "callouts": [
           {
             "kind": "example",
-            "label": "Named relationship",
-            "note": "depends_on carries the path."
+            "label": "Highlighted path",
+            "note": "Amber arrows lead to downstream services; the red warning marks impact."
           }
         ],
         "image": {
@@ -398,20 +410,20 @@
     },
     {
       "heading": "One question can fan out across evidence types",
-      "deck": "A retriever can use several paths, then return one curated context",
+      "deck": "Can one question need graph, vector, and live state together?",
       "pattern": "canvas",
       "accent": "blue",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "illustration",
         "surface": "light",
-        "thesis": "One question can route across several retrievers, then return one curated bundle.",
-        "focus": "Question → hub → specialized retrievers → reconciled bundle",
+        "thesis": "A routing hub combines specialized evidence paths before prompting.",
+        "focus": "Fan-out separates search roles, then merges one bounded bundle.",
         "caption": "Vector, graph, keyword, and current-state paths merge after fan-out.",
-        "explanation": "A retriever hub chooses which evidence paths can answer this question, then merges vector, graph, keyword, and current-state hits before they occupy context.",
-        "example": "Who owns billing-db and what is replica lag? fans out to graph plus a live lookup.",
-        "tradeoff": "Fan-out raises recall and cost; without merge rules the prompt fills with overlapping fragments.",
-        "inspect": "merge(vector, graph, keyword) then dedupe",
+        "explanation": "Each retriever contributes a different signal; deduplication prevents repeated fragments from filling context.",
+        "example": "Billing ownership comes from graph, replica lag from lookup, and runbooks from vector search.",
+        "tradeoff": "More paths improve recall but raise latency, merge complexity, and citation risk.",
+        "inspect": "merge, dedupe, and trace source ids",
         "nodes": [
           {
             "label": "Question",
@@ -441,13 +453,13 @@
         "callouts": [
           {
             "kind": "example",
-            "label": "Fan-out then merge",
-            "note": "Hits are reconciled before prompting."
+            "label": "Merged bundle",
+            "note": "The converging strands become one bounded context."
           }
         ],
         "image": {
           "file": "assets/retriever-fanout.png",
-          "side": "left",
+          "side": "right",
           "use": "Show a question routing across vector, graph, keyword, and current-state retrievers into one reconciled bundle.",
           "description": "A query fans out across specialized retrieval strategies before candidate hits are deduplicated and merged."
         }
@@ -455,75 +467,84 @@
     },
     {
       "heading": "Vector, graph, keyword, hybrid",
-      "deck": "Each mechanism answers a different relevance question",
+      "deck": "Which retrieval signal answers this kind of question?",
       "pattern": "canvas",
       "accent": "violet",
-      "height": 760,
+      "height": 940,
       "visual": {
-        "family": "field",
+        "family": "illustration",
         "surface": "light",
-        "thesis": "Each retrieval mechanism answers a different relevance question.",
-        "focus": "Four relevance questions on one field",
+        "thesis": "Vector, graph, keyword, and hybrid search answer different evidence needs.",
+        "focus": "PTO wording, owners, SKU-9F2, and mixed questions need different signals.",
         "caption": "Meaning, path, exact wording, and blended signals occupy different regions.",
-        "axisX": "paraphrase → exact identifier",
-        "axisY": "path dependence ↑",
+        "image": {
+          "file": "assets/retrieval-signals.png",
+          "side": "left",
+          "layout": "annotated",
+          "use": "Show semantic neighbors, connected ownership clues, exact identifier matching, and their merger into one evidence folder.",
+          "description": "An investigator's table combines a semantic cluster, a relationship board, matching parcel tags, and a merged evidence folder."
+        },
         "nodes": [
           {
-            "label": "Vector search",
-            "note": "Find themes and paraphrases by meaning"
+            "label": "Cluster · Vector search",
+            "note": "Find a PTO rule even when the question uses different wording"
           },
           {
-            "label": "Graph search",
-            "note": "Follow explicit entities and dependencies"
+            "label": "Pinboard · Graph search",
+            "note": "Follow explicit owners and service dependencies"
           },
           {
-            "label": "Keyword / BM25",
-            "note": "Protect identifiers and rare exact phrases"
+            "label": "Tags · Keyword match",
+            "note": "Protect exact identifiers such as SKU-9F2"
           },
           {
-            "label": "Hybrid",
-            "note": "Combine signals, then rerank and curate"
+            "label": "Folder · Hybrid",
+            "note": "Merge signals, then keep the strongest evidence"
           }
         ],
-        "explanation": "Vector search recovers paraphrases. Graph search follows typed links. Keyword ranking protects exact names. Hybrid blends those signals and reranks.",
-        "example": "A product code SKU-9F2 needs BM25; a why-did-this-break question often needs graph plus vector.",
-        "tradeoff": "One mechanism for every question either misses identifiers or wastes traversal on prose.",
-        "inspect": "score.hybrid = a*vector + b*bm25"
+        "explanation": "Meaning search finds paraphrases, graph search follows links, keyword search protects names, and hybrid combines signals.",
+        "example": "SKU-9F2 rewards BM25, ownership rewards graph, and policy wording rewards vector.",
+        "tradeoff": "A universal mechanism either misses exact identifiers or wastes traversal on prose.",
+        "inspect": "compare scores by query type"
       }
     },
     {
       "heading": "From raw hits to usable context",
-      "deck": "Retrieval is not finished when results arrive; context still needs editorial work",
+      "deck": "How do raw hits become a usable context?",
       "pattern": "canvas",
       "accent": "green",
       "relation": "temporal",
-      "height": 780,
+      "height": 940,
       "visual": {
         "family": "journey",
-        "surface": "light",
-        "thesis": "Hits are not context; editorial work turns candidates into a usable prompt.",
-        "focus": "candidates → dedupe → rerank → budget → guardrails",
+        "surface": "dark",
+        "thesis": "Editorial retrieval removes repetition and keeps the evidence trail intact.",
+        "focus": "Four passes turn noisy candidates into a citable prompt.",
         "caption": "Each step removes noise and preserves a trail the answer can cite.",
-        "explanation": "Hits still contain duplicates and weak matches. Deduplicate, rerank, then add source-aware instructions and an honest fallback.",
-        "example": "Twelve near-duplicate handbook chunks collapse to two sections plus a cite-or-refuse rule.",
-        "tradeoff": "Skipping editorial work spends the window on repeats.",
-        "inspect": "dedupe(hits); rerank; fit(context_budget)",
+        "explanation": "Deduplication removes repeats, reranking elevates fit, and guardrails preserve honest fallback.",
+        "example": "Twelve handbook hits collapse to two sections with citations and a refuse-if-missing rule.",
+        "tradeoff": "Skipping editorial work spends the window on repeats instead of evidence.",
+        "inspect": "dedupe, rerank, fit context",
         "nodes": [
           {
             "label": "Candidates",
-            "note": "passages and scores"
+            "note": "twelve handbook passages with similarity scores",
+            "object": "search"
           },
           {
             "label": "Deduplicate",
-            "note": "drop overlap"
+            "note": "collapse repeated wording from the same policy section",
+            "object": "filter"
           },
           {
             "label": "Rerank",
-            "note": "keep useful hits"
+            "note": "promote the passage that covers carry-over and exceptions",
+            "object": "rank"
           },
           {
             "label": "Guardrails",
-            "note": "cite or refuse"
+            "note": "cite the handbook or say that evidence is missing",
+            "object": "verify"
           }
         ]
       }
@@ -562,72 +583,86 @@
     },
     {
       "heading": "Choose memory by question shape",
-      "deck": "Use the simplest retrieval strategy that answers the question well",
+      "deck": "Which memory matches the shape of the question?",
       "pattern": "canvas",
       "accent": "blue",
-      "height": 760,
+      "height": 940,
       "visual": {
-        "family": "map",
+        "family": "illustration",
         "surface": "light",
-        "thesis": "Pick the simplest memory that matches the question's shape.",
-        "focus": "What kind of request is this?",
+        "thesis": "Routing by question shape keeps each retrieval mechanism legible and proportionate.",
+        "focus": "A central router sends four question shapes to distinct memories.",
         "caption": "Document, relationship, hybrid, and lookup needs radiate from one decision hub.",
-        "explanation": "Route by question shape: explanations use vector or keyword retrieval, dependencies use graph, mixed needs use hybrid, and known values stay on lookup.",
-        "example": "Refund policy uses vector search; who owns billing-db uses graph; replica lag uses lookup.",
-        "tradeoff": "Defaulting every request to hybrid adds latency without helping a keyed status read.",
-        "inspect": "route(question) to vector | graph | lookup",
+        "image": {
+          "file": "assets/question-routing.png",
+          "side": "right",
+          "layout": "annotated",
+          "use": "Show a librarian routing one question from a central desk toward books, connected portraits, current records, and two connected clipboards.",
+          "description": "A librarian's desk sends colored paths toward a handbook, relationship portraits, catalogue drawers, and connected clipboards."
+        },
+        "explanation": "Documents need passages, dependencies need paths, mixed questions need merged signals, and known state needs lookup.",
+        "example": "Refund policy uses vector search, billing ownership uses graph, and replica lag uses a live lookup.",
+        "tradeoff": "Hybrid is powerful, but its extra latency adds little to a keyed status read.",
+        "inspect": "route question by evidence shape",
         "nodes": [
           {
-            "label": "Document or explanation",
-            "note": "Vector or keyword retrieval over passages"
+            "label": "Handbook · Document",
+            "note": "Vector or keyword retrieval over a handbook passage"
           },
           {
-            "label": "Relationship or dependency",
-            "note": "Graph traversal from a known entity"
+            "label": "Portraits · Relationship",
+            "note": "Graph traversal from the billing-db entity"
           },
           {
-            "label": "Meaning plus structure",
-            "note": "Hybrid retrieval, then rerank"
+            "label": "Clipboards · Hybrid",
+            "note": "Hybrid retrieval, then rerank the evidence bundle"
           },
           {
-            "label": "Known value or side effect",
-            "note": "Direct lookup or an action tool"
+            "label": "Drawer · Current state",
+            "note": "Directly read employee 4821's balance or trigger an action"
           }
         ]
       }
     },
     {
       "heading": "Keep the answer honest",
-      "deck": "The database is not the answer; evidence quality is the guardrail",
+      "deck": "How can an answer stay honest when evidence is incomplete?",
       "pattern": "canvas",
       "accent": "red",
-      "height": 760,
+      "height": 940,
       "visual": {
-        "family": "evidence",
-        "surface": "light",
-        "thesis": "The store is not the answer; inspectable evidence is the honesty check.",
-        "focus": "Evidence quality is the guardrail",
+        "family": "illustration",
+        "surface": "dark",
+        "thesis": "Citations, fit checks, freshness, and refusal make grounding inspectable.",
+        "focus": "Four guardrails keep a fluent answer attached to evidence.",
         "caption": "Name the source, test the fit, refresh mutable state, and refuse a silent gap.",
-        "explanation": "Grounding fails when a citation cannot be named, the passage does not fit, or missing evidence is filled from model memory.",
-        "example": "If no handbook chunk supports a PTO claim, say the source is missing rather than invent a number.",
-        "tradeoff": "A fluent guess from weak neighbors still misleads; refusal is the honest completion.",
-        "inspect": "require(citation) or refuse the claim",
+        "image": {
+          "file": "assets/evidence-check.png",
+          "side": "left",
+          "layout": "annotated",
+          "use": "Show source tracing, fit checking under a lamp, freshness checking, and an honest missing claim.",
+          "description": "A highlighted handbook line is checked against a claim while a clock marks freshness and a crossed-out sheet marks missing evidence."
+        },
+        "explanation": "Name the source, test its fit, refresh mutable state, and admit gaps instead of guessing.",
+        "example": "If no handbook passage supports a PTO number, report the gap rather than inventing one.",
+        "tradeoff": "A cautious refusal protects trust when the nearest passage is plausible but wrong.",
+        "inspect": "require citation or refuse claim",
         "nodes": [
           {
-            "label": "Name the source",
-            "note": "Show the document, node, path, or record"
+            "label": "Highlighted source",
+            "note": "Show the handbook section, graph path, or live record"
           },
           {
-            "label": "Test the fit",
-            "note": "Reject irrelevant chunks and convenient weak matches"
+            "label": "Green check · Fit",
+            "note": "Reject a plausible chunk that does not contain the PTO rule"
           },
           {
-            "label": "Refresh mutable state",
-            "note": "Do not treat a static corpus as current"
+            "label": "Clock · Freshness",
+            "note": "Read today's employee balance instead of a stale snapshot"
           },
           {
-            "label": "Admit a miss",
-            "note": "Say what is unknown rather than filling from memory"
+            "label": "Red cross · Admit a miss",
+            "note": "Say the source is missing instead of inventing a number"
           }
         ]
       }

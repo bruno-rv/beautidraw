@@ -249,9 +249,13 @@ test("evidence composition links only authored nodes from one through four", { t
   const tempRoot = await mkdtemp(join(tmpdir(), "beautidraw-evidence3-"));
   t.after(() => rm(tempRoot, { recursive: true, force: true }));
   await cp(join(dirname(claudeSpecPath), "assets"), join(tempRoot, "assets"), { recursive: true });
-  const positions = [[0.05 + 0.013, 0.18 + 0.018], [0.69 + 0.013, 0.18 + 0.018], [0.05 + 0.013, 0.48 + 0.018], [0.69 + 0.013, 0.48 + 0.018]];
-  const near = (point, anchor) => Math.abs(point[0] - anchor[0]) < 1e-9 && Math.abs(point[1] - anchor[1]) < 1e-9;
   const absolutePoints = (element) => element.points.map(([x, y]) => [element.x + x * element.width, element.y + y * element.height]);
+  const distanceToBounds = ([x, y], element) => {
+    const dx = Math.max(element.x - x, 0, x - (element.x + element.width));
+    const dy = Math.max(element.y - y, 0, y - (element.y + element.height));
+    return Math.hypot(dx, dy);
+  };
+  const touches = (points, element, tolerance = 0.005) => points.some((point) => distanceToBounds(point, element) <= tolerance);
 
   for (const count of [1, 2, 3, 4]) {
     const spec = JSON.parse(await readFile(claudeSpecPath, "utf8"));
@@ -278,18 +282,21 @@ test("evidence composition links only authored nodes from one through four", { t
       assert.equal(nodes.length, authoredCount);
       assert.equal(links.length, authoredCount < 3 ? authoredCount : 3);
       const linkPoints = links.flatMap(absolutePoints);
-      for (const anchor of positions.slice(authoredCount)) {
-        assert.equal(linkPoints.some((point) => near(point, anchor)), false, `${authoredCount}-node evidence must not link an absent node`);
+      const markers = Array.from({ length: 4 }, (_, index) => entry.elements.find((element) => element.id === `evidence-${index + 1}-mark`));
+      assert.ok(markers.slice(0, authoredCount).every(Boolean), `${authoredCount}-node evidence must render every authored node mark`);
+      for (const marker of markers.slice(authoredCount).filter(Boolean)) {
+        assert.equal(touches(linkPoints, marker), false, `${authoredCount}-node evidence must not link an absent node`);
+      }
+      for (const [index, marker] of markers.slice(0, authoredCount).entries()) {
+        assert.equal(touches(linkPoints, marker), true, `${authoredCount}-node evidence must connect authored node ${index + 1}`);
       }
       if (authoredCount === 3) {
         const thirdLink = links.find((element) => element.id === "evidence-link-3");
         const thirdLinkPoints = absolutePoints(thirdLink);
-        assert.equal(thirdLinkPoints.some((point) => near(point, positions[2])), true, "the third authored node must have a meaningful connector");
-        assert.equal(thirdLinkPoints.some((point) => near(point, [0.49, 0.39])), true, "the third connector must attach to the claim");
-      }
-      if (authoredCount === 4) {
-        assert.equal(linkPoints.some((point) => near(point, positions[2])), true);
-        assert.equal(linkPoints.some((point) => near(point, positions[3])), true);
+        assert.equal(touches(thirdLinkPoints, markers[2]), true, "the third authored node must have a meaningful connector");
+        const claim = entry.elements.find((element) => element.id === "claim-mark");
+        assert.ok(claim, "evidence must render its claim mark");
+        assert.equal(touches(thirdLinkPoints, claim), true, "the third connector must attach to the rendered claim");
       }
     }
 

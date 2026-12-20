@@ -575,11 +575,13 @@ const result = await withHarness(async ({ page }) =>
         [0.05, 0.66], [0.30, 0.66], [0.55, 0.66],
         [0.05, 0.70], [0.30, 0.70], [0.55, 0.70],
       ];
-      const annotationOverlaps = (a, b) =>
-        Number.isFinite(a.width) && Number.isFinite(a.height) &&
-        Number.isFinite(b.width) && Number.isFinite(b.height) &&
-        Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0 &&
-        Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0;
+      const annotationOverlaps = (a, b) => {
+        if (!Number.isFinite(a.width) || !Number.isFinite(a.height) ||
+          !Number.isFinite(b.width) || !Number.isFinite(b.height)) return false;
+        if (b.type === "line" || b.type === "arrow") return window.__bdStrokeIntersectsText(b, a);
+        return Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0 &&
+          Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0;
+      };
       const inside = (bounds, item) => {
         const { body } = item;
         const { frame } = body;
@@ -603,8 +605,7 @@ const result = await withHarness(async ({ page }) =>
         const familySized = sizeFromConvertedBounds(item, positionedFamilySkeletons);
         const familyConverted = api.convertToExcalidrawElements(familySized, { regenerateIds: false });
         const familyCollisionElements = familyConverted.filter(
-          (element) => element && element.customData?.beautidrawCompositionKind !== "surface" &&
-            !["line", "arrow"].includes(element.type),
+          (element) => element && element.customData?.beautidrawCompositionKind !== "surface",
         );
         const placedAnnotationBounds = [];
         const annotationConverted = [];
@@ -648,12 +649,31 @@ const result = await withHarness(async ({ page }) =>
           placedAnnotationBounds.push(placed.candidateBounds);
           annotationConverted.push(...api.convertToExcalidrawElements(placed.sized, { regenerateIds: false }));
         }
-        const converted = [...familyConverted, ...annotationConverted].map((element) => ({
-          ...element,
-          frameId: item.body.frameId,
-          boundElements: element.boundElements ?? [],
-          customData: { ...(element.customData ?? {}), beautidrawComposition: true, lane: item.entry.lane },
-        }));
+        const converted = [...familyConverted, ...annotationConverted].map((element) => {
+          const isNativeDrawing = element.customData?.beautidrawDrawing === true;
+          if (isNativeDrawing && ["text", "image"].includes(element.type)) {
+            throw new Error(`band ${item.entry.band} ${element.id}: native drawings cannot contain ${element.type} elements`);
+          }
+          const drawingObject = typeof element.customData?.beautidrawObject === "string" &&
+            element.customData.beautidrawObject.trim() !== ""
+            ? element.customData.beautidrawObject.trim()
+            : "";
+          const drawingGroupId = drawingObject
+            ? `b${item.entry.band}-native-drawing-${drawingObject}`
+            : `b${item.entry.band}-native-drawing`;
+          return {
+            ...element,
+            ...(isNativeDrawing ? { groupIds: [drawingGroupId] } : {}),
+            frameId: item.body.frameId,
+            boundElements: element.boundElements ?? [],
+            customData: {
+              ...(element.customData ?? {}),
+              beautidrawComposition: true,
+              lane: item.entry.lane,
+              ...(isNativeDrawing ? { beautidrawDrawingGroup: drawingGroupId } : {}),
+            },
+          };
+        });
         byFrame.set(item.body.frameId, converted);
       }
 
@@ -820,7 +840,27 @@ const result = await withHarness(async ({ page }) =>
             const a = members[i];
             const b = members[j];
             if (a.id === b.containerId || b.id === a.containerId) continue;
-            if ([a.type, b.type].some((type) => type === "line" || type === "arrow")) continue;
+            const aStroke = a.type === "line" || a.type === "arrow";
+            const bStroke = b.type === "line" || b.type === "arrow";
+            if (aStroke || bStroke) {
+              const strokeDrawingPair = window.__bdStrokeDrawingPair(a, b);
+              if (strokeDrawingPair && window.__bdStrokeIntersectsElement(strokeDrawingPair.stroke, strokeDrawingPair.drawing)) {
+                failures.push(`${strokeDrawingPair.stroke.id} overlaps ${strokeDrawingPair.drawing.id}`);
+              }
+              if (aStroke && bStroke) continue;
+              const stroke = aStroke ? a : b;
+              const text = a.type === "text" ? a : b.type === "text" ? b : null;
+              if (text) {
+                if (window.__bdStrokeIntersectsText(stroke, text)) failures.push(`${stroke.id} overlaps ${text.id}`);
+                continue;
+              }
+              continue;
+            }
+            const aDrawing = a.customData?.beautidrawDrawing === true &&
+              !["text", "image"].includes(a.type) ? a.customData.beautidrawDrawingGroup : "";
+            const bDrawing = b.customData?.beautidrawDrawing === true &&
+              !["text", "image"].includes(b.type) ? b.customData.beautidrawDrawingGroup : "";
+            if (aDrawing && aDrawing === bDrawing) continue;
             if (
               a.customData?.beautidrawCompositionKind === "surface" ||
               b.customData?.beautidrawCompositionKind === "surface"

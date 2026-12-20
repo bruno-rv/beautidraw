@@ -418,7 +418,8 @@ export function collectFamilyCapacityFailures(spec, { specPath, mode = "automati
       ? visual.nodes
       : Array.isArray(band.nodes) ? band.nodes : [];
     const callouts = Array.isArray(visual.callouts) ? visual.callouts : [];
-    const minimumNodes = family === "pipeline" ? 3 : family === "constellation" ? 2 : null;
+    const annotatedIllustration = family === "illustration" && visual.image?.layout === "annotated";
+    const minimumNodes = annotatedIllustration ? 2 : family === "pipeline" ? 3 : family === "constellation" ? 2 : null;
     if (minimumNodes !== null && nodes.length < minimumNodes) {
       const noun = family === "pipeline" ? "stages" : "nodes";
       failures.push(failure(
@@ -427,11 +428,12 @@ export function collectFamilyCapacityFailures(spec, { specPath, mode = "automati
         { specPath },
       ));
     }
-    const nodeCapacityApplies = !["illustration", "spotlight"].includes(family) || callouts.length === 0;
-    if (nodeCapacityApplies && nodes.length > capacity.nodes) {
+    const nodeCapacity = annotatedIllustration ? 4 : capacity.nodes;
+    const nodeCapacityApplies = annotatedIllustration || (!["illustration", "spotlight"].includes(family) || callouts.length === 0);
+    if (nodeCapacityApplies && nodes.length > nodeCapacity) {
       failures.push(failure(
         `bands[${index}].visual.nodes`,
-        `${family} family supports up to ${capacity.nodes} authored nodes; split across frames or choose a family with more capacity`,
+        `${annotatedIllustration ? "annotated illustration" : family} family supports up to ${nodeCapacity} authored nodes; split across frames or choose a family with more capacity`,
         { specPath },
       ));
     }

@@ -174,6 +174,9 @@ function checkNoOverlap(elements) {
         const b = members[j];
         // A container and its own bound text are expected to coincide.
         if (a.id === b.containerId || b.id === a.containerId) continue;
+        const aDrawingGroup = a.customData?.beautidrawDrawingGroup;
+        const bDrawingGroup = b.customData?.beautidrawDrawingGroup;
+        if (aDrawingGroup && aDrawingGroup === bDrawingGroup) continue;
         if (overlaps(a, b)) {
           failures.push(
             `band ${frameId}: "${a.id}" (${a.type}) overlaps "${b.id}" (${b.type})`,
@@ -242,6 +245,10 @@ function checkBoundRolesResolved(elements) {
   // must have boundElements referencing a real, non-empty text element.
   for (const el of elements) {
     if (el.type !== "rectangle") continue;
+    // Native scene-art rectangles are editable illustration primitives. They
+    // intentionally carry no bound prose label, so the structured text
+    // container contract does not apply to them.
+    if (el.customData?.beautidrawDrawing === true) continue;
     const bound = (el.boundElements ?? []).filter((b) => b.type === "text");
     if (!bound.length) {
       failures.push(`rectangle "${el.id}": declared to carry bound text but boundElements has no text entry`);
