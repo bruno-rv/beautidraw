@@ -571,13 +571,13 @@ function metaForBand(band, index) {
   };
 }
 
-function annotationElements(meta, { x = 0.05, y = 0.66, maxWidth } = {}) {
+function annotationElements(meta, { x = 0.05, y = 0.66, maxWidth, fontSize = 18 } = {}) {
   return meta.annotations.map((annotation, index) => text(
     `annotation-${index + 1}`,
     Number.isFinite(annotation.x) ? annotation.x : x,
     Number.isFinite(annotation.y) ? annotation.y : y + index * 0.04,
     annotation.text,
-    18,
+    fontSize,
     meta.dark ? darkText : lightText,
     "handwritten",
     {
@@ -1176,6 +1176,7 @@ async function buildComposition(band, index) {
     ? explanatoryScene(meta, {
       text,
       line,
+      annotationElements,
     })
     : await conceptBuilders[meta.family](meta);
   assertAuthoredVisibleContent(meta, composition.elements, index);

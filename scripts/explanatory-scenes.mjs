@@ -86,12 +86,22 @@ function label(text, id, x, y, valueText, color, maxWidth, fontSize = 23, belowT
 
 function editorial(meta, { text, y = 0.76, color, maxWidth = 0.43 } = {}) {
   const elements = [];
+  const hasCallouts = (meta.callouts ?? []).length > 0;
   const x = 0.05;
-  const right = 0.52;
-  if (meta.explanation) elements.push(label(text, "explanation", x, y, meta.explanation, color, maxWidth, 24));
-  if (meta.example) elements.push(label(text, "example", right, y, `Example — ${meta.example}`, color, maxWidth, 24));
-  if (meta.tradeoff) elements.push(label(text, "tradeoff", x, y + 0.105, `Boundary — ${meta.tradeoff}`, color, maxWidth, 23));
-  if (meta.inspect) elements.push(label(text, "inspect", right, y + 0.105, `Inspect — ${meta.inspect}`, color, maxWidth, RAMP.note));
+  const right = hasCallouts ? 0.355 : 0.52;
+  const columnWidth = hasCallouts ? 0.285 : maxWidth;
+  if (meta.explanation) elements.push(label(text, "explanation", x, y, meta.explanation, color, columnWidth, 24));
+  if (meta.example) elements.push(label(text, "example", right, y, `Example — ${meta.example}`, color, columnWidth, 24));
+  if (hasCallouts) {
+    for (const [index, callout] of meta.callouts.entries()) {
+      const id = "callout-" + (index + 1);
+      const rowY = y + index * 0.10;
+      elements.push(label(text, id + "-label", 0.66, rowY, callout.label, color, 0.285, RAMP.note));
+      if (callout.note) elements.push(label(text, id + "-note", 0.66, rowY + 0.045, callout.note, color, 0.285, RAMP.note, id + "-label"));
+    }
+  }
+  if (meta.tradeoff) elements.push(label(text, "tradeoff", x, y + (hasCallouts ? 0.12 : 0.105), `Boundary — ${meta.tradeoff}`, color, columnWidth, 23, hasCallouts && meta.explanation ? "explanation" : ""));
+  if (meta.inspect) elements.push(label(text, "inspect", right, y + (hasCallouts ? 0.12 : 0.105), `Inspect — ${meta.inspect}`, color, columnWidth, RAMP.note, hasCallouts && meta.example ? "example" : ""));
   for (const [index, item] of (meta.evidence ?? []).entries()) {
     elements.push(label(text, `evidence-${index + 1}`, x, y + 0.19 + index * 0.045, `Evidence — ${item}`, color, 0.90, 24));
   }
@@ -231,7 +241,14 @@ export function explanatoryScene(meta, helpers) {
     labelFontSize: meta.family === "pipeline" ? 26 : 30,
   }));
   else elements.push(...rowScene(meta, sceneHelpers, nodes.slice(0, 4), { idPrefix: meta.family, objectWidth: 0.15, gap: 0.06, connect: false }));
-  elements.push(...editorial(meta, { text: helpers.text, color: textColor, y: 0.76 }));
+  elements.push(...editorial(meta, {
+    text: helpers.text,
+    color: textColor,
+    y: 0.76,
+  }));
+  if (typeof helpers.annotationElements === "function") {
+    elements.push(...helpers.annotationElements(meta, { y: 0.60, maxWidth: 0.42, fontSize: RAMP.note }));
+  }
   return {
     lane: ["pipeline", "journey", "matrix"].includes(meta.family) ? "hybrid" : "composed",
     surfaceColor: meta.dark ? "#0f172a" : "#ffffff",
