@@ -217,21 +217,33 @@ function drawingPlacement(meta) {
   };
 }
 
-function reserveDrawingZone(elements) {
+function reserveDrawingZone(elements, meta) {
   const contentLeft = 0;
   const contentScale = 0.84;
+  const railX = drawingPlacement(meta).x;
   return elements.map((element) => {
-    const next = { ...element, customData: element.customData ? { ...element.customData } : element.customData };
+    const next = { ...element, customData: element.customData ? { ...element.customData } : {} };
     if (Number.isFinite(next.x)) next.x = contentLeft + next.x * contentScale;
     if (Number.isFinite(next.width)) next.width *= contentScale;
+    let widthLimit = Number.isFinite(next.customData.beautidrawMaxWidth)
+      ? next.customData.beautidrawMaxWidth * contentScale
+      : Number.POSITIVE_INFINITY;
     if (next.id === "threshold-focus") {
       next.x = 0.32;
       next.y = 0.11;
-      next.customData = { ...(next.customData ?? {}), beautidrawMaxWidth: 0.20 };
+      widthLimit = 0.20;
     }
     if (next.id === "threshold-axis-right") {
       next.x = 0.58;
-      next.width = Math.min(next.width, 0.22);
+      widthLimit = Math.min(widthLimit, 0.22);
+    }
+    if (next.type === "text") {
+      if (next.textAlign === "right" && next.x > railX - 0.02) next.x = railX - 0.02;
+      const availableWidth = Math.max(
+        0.02,
+        next.textAlign === "right" ? next.x - contentLeft - 0.02 : railX - next.x - 0.02,
+      );
+      next.customData.beautidrawMaxWidth = Math.min(widthLimit, availableWidth);
     }
     return next;
   });
@@ -571,13 +583,13 @@ function metaForBand(band, index) {
   };
 }
 
-function annotationElements(meta, { x = 0.05, y = 0.66, maxWidth } = {}) {
+function annotationElements(meta, { x = 0.05, y = 0.66, maxWidth, fontSize = 18 } = {}) {
   return meta.annotations.map((annotation, index) => text(
     `annotation-${index + 1}`,
     Number.isFinite(annotation.x) ? annotation.x : x,
     Number.isFinite(annotation.y) ? annotation.y : y + index * 0.04,
     annotation.text,
-    18,
+    fontSize,
     meta.dark ? darkText : lightText,
     "handwritten",
     {
@@ -718,7 +730,7 @@ function finish(meta, elements, extra = {}) {
   // authored object layouts explicitly, while legacy families keep their
   // measured coordinates intact so connectors cannot be shifted into labels.
   if (meta.drawing) {
-    const reserved = reserveDrawingZone(elements);
+    const reserved = reserveDrawingZone(elements, meta);
     elements.length = 0;
     elements.push(...reserved, ...nativeDrawing(meta));
   }
@@ -932,7 +944,7 @@ async function conceptIllustration(meta) {
     // treatment became a small thumbnail on wide, short frames. A bounded
     // physical height keeps the title and editorial copy clear while allowing
     // taller illustration bands to grow toward half the canvas width.
-    const maxImageWidth = 0.56;
+    const maxImageWidth = annotated || (side === "right" && !dataMode) ? 0.50 : 0.56;
     const maxImageHeight = 0.62;
     width = Math.min(maxImageWidth, width);
     height = Math.min(maxImageHeight, width * bodyAspect / imageAspect);
@@ -942,9 +954,12 @@ async function conceptIllustration(meta) {
   // Keep the hero above the shared editorial footer emitted by finish().
   const y = dataImage?.y ?? 0.12;
   const textX = annotated
-    ? (side === "left" ? 0.62 : 0.05)
+    ? (side === "left" ? x + width + 0.025 : 0.05)
     : side === "left" ? (dataMode ? Math.max(0.30, x + width + 0.03) : Math.max(0.56, x + width + 0.025)) : 0.05;
-  const textWidth = annotated ? 0.33 : Math.min(dataMode ? dataViewportWidth : 0.39, 0.965 - textX);
+  const rightImageTextWidth = 0.39;
+  const textWidth = annotated
+    ? Math.min(0.46, side === "left" ? 0.965 - textX : Math.max(0.18, x - textX - 0.025))
+    : Math.min(dataMode ? dataViewportWidth : rightImageTextWidth, 0.965 - textX);
   const textColor = meta.dark ? darkText : lightText;
   const mutedText = meta.dark ? "#cbd5e1" : "#475569";
   const callouts = meta.callouts.length
@@ -958,15 +973,23 @@ async function conceptIllustration(meta) {
     dark: meta.dark,
   } : null;
   const elements = [];
+  let lastAnnotatedTextId = "";
   if (!dataMode) {
-    if (meta.thesis) elements.push(text("thesis", textX, 0.06, meta.thesis, 29, textColor, "prose", { beautidrawMaxWidth: textWidth }));
-    elements.push(text("focus", textX, meta.thesis ? 0.18 : 0.08, meta.focus, RAMP.label, textColor, "prose", { beautidrawMaxWidth: textWidth }));
+    if (meta.thesis) elements.push(text("thesis", annotated ? 0.05 : textX, annotated ? 0.015 : 0.06, meta.thesis, 29, textColor, "prose", { beautidrawMaxWidth: annotated ? 0.90 : textWidth }));
+    elements.push(text("focus", textX, annotated ? 0.09 : meta.thesis ? 0.18 : 0.08, meta.focus, RAMP.label, textColor, "prose", {
+      beautidrawMaxWidth: textWidth,
+      ...(meta.thesis && !annotated ? { beautidrawBelowTextId: "thesis", beautidrawBelowTextGap: 0.018 } : {}),
+    }));
     if (annotated) {
-      const nodeY = [0.29, 0.39, 0.49, 0.59];
+      const nodeY = [0.17, 0.28, 0.39, 0.50];
       meta.nodes.slice(0, meta.nodeCount).forEach((node, index) => {
         const labelId = `annotated-node-${index + 1}-label`;
         const y = nodeY[index];
-        elements.push(text(labelId, textX, y, node.label, RAMP.label, colorFor(meta, index + 1, meta.dark).stroke, "prose", { beautidrawMaxWidth: textWidth }));
+        const previousTextId = lastAnnotatedTextId || (index === 0 && meta.focus ? "focus" : "");
+        elements.push(text(labelId, textX, y, node.label, RAMP.note, colorFor(meta, index + 1, meta.dark).stroke, "prose", {
+          beautidrawMaxWidth: textWidth,
+          ...(previousTextId ? { beautidrawBelowTextId: previousTextId, beautidrawBelowTextGap: 0.012 } : {}),
+        }));
         if (node.note) elements.push(text(
           `annotated-node-${index + 1}-note`,
           textX,
@@ -977,6 +1000,7 @@ async function conceptIllustration(meta) {
           "prose",
           { beautidrawMaxWidth: textWidth, beautidrawBelowTextId: labelId, beautidrawBelowTextGap: 0.012 },
         ));
+        lastAnnotatedTextId = node.note ? `annotated-node-${index + 1}-note` : labelId;
       });
     }
   }
@@ -995,6 +1019,7 @@ async function conceptIllustration(meta) {
     ));
   }
   if (!dataMode && !annotated) elements.push(...annotationElements(meta, { x: textX, y: 0.52, maxWidth: textWidth }));
+  else if (annotated) elements.push(...annotationElements(meta, { x: 0.05, y: 0.73, maxWidth: 0.90, fontSize: RAMP.note }));
   else if (dataMode) elements.push(...annotationElements(meta, { x: side === "left" ? 0.03 : 0.73, y: 0.22, maxWidth: 0.24 }));
   if (!dataMode && !annotated) callouts.slice(0, 2).forEach((callout, index) => {
     elements.push(...semanticCalloutShape(`callout-${index + 1}`, callout, textX, 0.28 + index * 0.18, textWidth, 0.04, colorFor(meta, index + 1, meta.dark), RAMP.note));
@@ -1020,8 +1045,12 @@ async function conceptIllustration(meta) {
       ...meta.evidence.map((item) => `Evidence — ${item}`),
       ...(annotated ? meta.callouts.map((callout) => `Callout — ${callout.label}${callout.note ? `: ${callout.note}` : ""}`) : []),
     ].filter(Boolean);
-    if (editorialParts.length) elements.push(text("explanation", 0.05, 0.76, editorialParts.join("  •  "), 28, mutedText, "prose", { beautidrawMaxWidth: 0.90 }));
-  if (meta.inspect) elements.push(text("inspect", 0.05, footerInspectY(meta), `Inspect: ${meta.inspect}`, 23, mutedText, "mono", { beautidrawMaxWidth: 0.90 }));
+    const supportAnchor = annotated && lastAnnotatedTextId ? { beautidrawBelowTextId: lastAnnotatedTextId, beautidrawBelowTextGap: 0.018 } : {};
+    if (editorialParts.length) elements.push(text("explanation", 0.05, 0.76, editorialParts.join("  •  "), annotated ? RAMP.note : 28, mutedText, "prose", { beautidrawMaxWidth: 0.90, ...supportAnchor }));
+    if (meta.inspect) elements.push(text("inspect", 0.05, footerInspectY(meta), `Inspect: ${meta.inspect}`, 23, mutedText, "mono", {
+      beautidrawMaxWidth: 0.90,
+      ...(editorialParts.length ? { beautidrawBelowTextId: "explanation", beautidrawBelowTextGap: 0.018 } : supportAnchor),
+    }));
   }
   return { lane: "composed", surfaceColor: meta.dark ? darkSurface : lightSurface, image: {
     file: meta.image.file, path: meta.image.path, mode: "side", use: clean(meta.image.use, meta.caption),
@@ -1176,6 +1205,7 @@ async function buildComposition(band, index) {
     ? explanatoryScene(meta, {
       text,
       line,
+      annotationElements,
     })
     : await conceptBuilders[meta.family](meta);
   assertAuthoredVisibleContent(meta, composition.elements, index);

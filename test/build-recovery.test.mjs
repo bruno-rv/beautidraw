@@ -241,8 +241,68 @@ test("tension preserves a fourth node beside an authored decision", { timeout: 3
     if (variant.startsWith("four")) {
       assert.match(visible, /Measured chunk size/);
       assert.match(visible, /Validate the tradeoff against retrieval evidence/);
+      if (variant === "four-without-decision") {
+        assert.equal((visible.match(/Measured chunk size/g) ?? []).length, 1, "the takeaway must not be duplicated as an implicit decision");
+      }
     }
   }
+});
+
+test("object scenes measure wrapped editorial support without overlap", { timeout: 300_000 }, async (t) => {
+  const tempRoot = await mkdtemp(join(tmpdir(), "beautidraw-object-editorial-wrap-"));
+  t.after(() => rm(tempRoot, { recursive: true, force: true }));
+  const band = {
+    heading: "Editorial support",
+    deck: "Long support copy should flow by its measured bounds.",
+    pattern: "canvas",
+    accent: "blue",
+    height: 800,
+    visual: {
+      family: "field",
+      thesis: "This field keeps the relationship inspectable.",
+      focus: "Four mechanisms occupy separate positions.",
+      nodes: [
+        { label: "Source", note: "The approved reference", object: "document" },
+        { label: "Path", note: "The linked dependency", object: "network" },
+        { label: "Filter", note: "The relevant subset", object: "filter" },
+        { label: "Answer", note: "The final fit test", object: "verify" },
+      ],
+      explanation: "Production access applies only to the dataset approved for this team. A shared reporting role cannot override access restrictions in a second project even when both projects use the same credentials and the same underlying source of business data.",
+      example: "An analyst can see daily sales without permission to open individual customer records.",
+      tradeoff: "Limiting columns protects customer details but makes reconciliation harder.",
+      inspect: "compare both grants",
+    },
+  };
+  const spec = { title: "Editorial fixture", subtitle: "Measured support", footer: "Fixture", bands: [band] };
+  const fixtureRoot = join(tempRoot, "wrapped-editorial");
+  const specPath = join(fixtureRoot, "spec.json");
+  const output = join(fixtureRoot, "out");
+  await mkdir(fixtureRoot, { recursive: true });
+  await writeFile(specPath, JSON.stringify(spec));
+  await mkdir(join(fixtureRoot, "assets"), { recursive: true });
+  const result = spawnSync(process.execPath, [resolve(root, "scripts/build-deck.mjs"), specPath, output], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 120_000,
+  });
+  assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+  const deck = JSON.parse(await readFile(join(output, "deck.excalidraw"), "utf8"));
+  const frame = deck.elements.find((element) => element.type === "frame" && element.id === "b0-frame");
+  assert.ok(frame);
+  const members = deck.elements.filter((element) => element.frameId === frame.id);
+  const bounds = (element) => ({ x: element.x, y: element.y, width: element.width ?? 0, height: element.height ?? 0 });
+  const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
+  const support = ["explanation", "example", "tradeoff", "inspect"].map((id) => members.find((element) => element.id === `b0-${id}`));
+  assert.ok(support.every(Boolean), "all editorial support blocks must survive composition");
+  assert.ok(support[0].height > 84, "long explanation should wrap into at least three measured lines");
+  assert.ok(support[1].height >= 40, "long example should wrap into measured height");
+  assert.equal(support[2].customData?.beautidrawBelowTextId, "explanation", "tradeoff must follow measured explanation bounds");
+  assert.equal(support[3].customData?.beautidrawBelowTextId, "example", "inspect must follow measured example bounds");
+  for (let index = 0; index < support.length; index += 1) {
+    for (let next = index + 1; next < support.length; next += 1) assert.equal(overlaps(bounds(support[index]), bounds(support[next])), false, `${support[index].text} overlaps ${support[next].text}`);
+  }
+  assert.ok(support[2].y >= support[0].y + support[0].height - 0.5, "tradeoff must start after the wrapped explanation");
+  assert.ok(support[3].y >= support[1].y + support[1].height - 0.5, "inspect must start after the wrapped example");
 });
 
 test("evidence composition links only authored nodes from one through four", { timeout: 300_000 }, async (t) => {
