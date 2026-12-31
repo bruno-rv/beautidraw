@@ -84,26 +84,46 @@ function label(text, id, x, y, valueText, color, maxWidth, fontSize = 23, belowT
   });
 }
 
+function tag(elements, values) {
+  return elements.map((element) => ({
+    ...element,
+    customData: { ...(element.customData ?? {}), ...values },
+  }));
+}
+
 function editorial(meta, { text, y = 0.76, color, maxWidth = 0.43 } = {}) {
   const elements = [];
-  const hasCallouts = (meta.callouts ?? []).length > 0;
+  const calloutCount = (meta.callouts ?? []).length;
+  const hasCallouts = calloutCount > 0;
+  const wideCalloutColumns = calloutCount >= 3;
   const x = 0.05;
-  const right = hasCallouts ? 0.355 : 0.52;
-  const columnWidth = hasCallouts ? 0.285 : maxWidth;
-  if (meta.explanation) elements.push(label(text, "explanation", x, y, meta.explanation, color, columnWidth, 24));
-  if (meta.example) elements.push(label(text, "example", right, y, `Example — ${meta.example}`, color, columnWidth, 24));
+  const right = wideCalloutColumns ? 0.28 : hasCallouts ? 0.355 : 0.52;
+  const columnWidth = wideCalloutColumns ? 0.21 : hasCallouts ? 0.285 : maxWidth;
+  const add = (column, ...args) => {
+    const element = label(text, ...args);
+    element.customData = { ...(element.customData ?? {}), beautidrawEditorialColumn: column };
+    elements.push(element);
+  };
+  if (meta.explanation) add("left", "explanation", x, y, meta.explanation, color, columnWidth, 24);
+  if (meta.example) add("right", "example", right, y, `Example — ${meta.example}`, color, columnWidth, 24);
   if (hasCallouts) {
+    const previousCalloutTextIds = new Map();
     for (const [index, callout] of meta.callouts.entries()) {
       const id = "callout-" + (index + 1);
-      const rowY = y + index * 0.10;
-      elements.push(label(text, id + "-label", 0.66, rowY, callout.label, color, 0.285, RAMP.note));
-      if (callout.note) elements.push(label(text, id + "-note", 0.66, rowY + 0.045, callout.note, color, 0.285, RAMP.note, id + "-label"));
+      const calloutColumn = wideCalloutColumns ? (index < 2 ? "callout" : "callout2") : "callout";
+      const calloutX = wideCalloutColumns ? (index < 2 ? 0.51 : 0.74) : 0.66;
+      const anchor = previousCalloutTextIds.get(calloutColumn) ?? "";
+      add(calloutColumn, id + "-label", calloutX, y, callout.label, color, columnWidth, RAMP.note, anchor);
+      if (callout.note) add(calloutColumn, id + "-note", calloutX, y, callout.note, color, columnWidth, RAMP.note, id + "-label");
+      previousCalloutTextIds.set(calloutColumn, callout.note ? id + "-note" : id + "-label");
     }
   }
-  if (meta.tradeoff) elements.push(label(text, "tradeoff", x, y + (hasCallouts ? 0.12 : 0.105), `Boundary — ${meta.tradeoff}`, color, columnWidth, 23, meta.explanation ? "explanation" : ""));
-  if (meta.inspect) elements.push(label(text, "inspect", right, y + (hasCallouts ? 0.12 : 0.105), `Inspect — ${meta.inspect}`, color, columnWidth, RAMP.note, meta.example ? "example" : ""));
+  if (meta.tradeoff) add("left", "tradeoff", x, y + (hasCallouts ? 0.12 : 0.105), `Boundary — ${meta.tradeoff}`, color, columnWidth, 23, meta.explanation ? "explanation" : "");
+  if (meta.inspect) add("right", "inspect", right, y + (hasCallouts ? 0.12 : 0.105), `Inspect — ${meta.inspect}`, color, columnWidth, RAMP.note, meta.example ? "example" : "");
+  let previousEvidenceTextId = "";
   for (const [index, item] of (meta.evidence ?? []).entries()) {
-    elements.push(label(text, `evidence-${index + 1}`, x, y + 0.19 + index * 0.045, `Evidence — ${item}`, color, 0.90, 24));
+    add("evidence", `evidence-${index + 1}`, x, y, `Evidence — ${item}`, color, 0.90, 24, previousEvidenceTextId);
+    previousEvidenceTextId = `evidence-${index + 1}`;
   }
   return elements;
 }
@@ -126,7 +146,7 @@ function relationshipLabels(meta, text, family, color) {
   if (meta.axisYAuthored && meta.axisY) elements.push(label(text, `${family}-axis-y`, 0.55, axisY, meta.axisY, color, axisWidth, RAMP.note));
   if (family !== "map") {
     for (const [id, zone, x] of [["left", meta.left, 0.05], ["middle", meta.middle, 0.355], ["right", meta.right, 0.66]]) {
-      if (meta[`${id}Authored`] && zone) elements.push(label(text, `${family}-${id}-zone`, x, 0.21, zone, color, 0.28, RAMP.note));
+      if (meta[`${id}Authored`] && zone) elements.push(...tag([label(text, `${family}-${id}-zone`, x, 0.21, zone, color, 0.28, RAMP.note)], { beautidrawZone: true }));
     }
   }
   return elements;
@@ -200,8 +220,11 @@ function gridScene(meta, helpers, nodes, family) {
   const positions = [[0.08, 0.24], [0.54, 0.24], [0.08, 0.49], [0.54, 0.49]];
   positions.slice(0, nodes.length).forEach(([x, y], index) => {
     const box = artBox(meta, x, y, 0.13, 0.28);
-    elements.push(...artwork(meta, nodes[index], `${family}-${index + 1}`, box));
-    elements.push(...nodeLabel(meta, helpers.text, nodes[index], `${family}-${index + 1}`, x + 0.16, y + 0.012, 0.25, helpers.textColor, index));
+    const rowElements = [
+      ...artwork(meta, nodes[index], `${family}-${index + 1}`, box),
+      ...nodeLabel(meta, helpers.text, nodes[index], `${family}-${index + 1}`, x + 0.16, y + 0.012, 0.25, helpers.textColor, index),
+    ];
+    elements.push(...tag(rowElements, { beautidrawGridRow: index < 2 ? 0 : 1 }));
   });
   elements.push(...relationshipLabels(meta, helpers.text, family, helpers.textColor));
   return elements;
