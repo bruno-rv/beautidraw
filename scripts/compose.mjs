@@ -502,6 +502,35 @@ const result = await withHarness(async ({ page }) =>
           },
         };
       });
+      const measureAtBody = (item, skeletons) => sizeFromConvertedBounds(
+        item,
+        skeletons.map((skeleton) => (
+          skeleton.type === "text" || skeleton.customData?.beautidrawAutoSize
+            ? { ...skeleton, y: item.body.y }
+            : skeleton
+        )),
+      );
+      const geometryBounds = (element) => {
+        if ((element.type === "line" || element.type === "arrow") && Array.isArray(element.points) && element.points.length) {
+          const xs = element.points.map(([x]) => x);
+          const ys = element.points.map(([, y]) => y);
+          const minX = Math.min(...xs);
+          const minY = Math.min(...ys);
+          return {
+            x: element.x + minX,
+            y: element.y + minY,
+            width: Math.max(...xs) - minX,
+            height: Math.max(...ys) - minY,
+          };
+        }
+        return { x: element.x, y: element.y, width: element.width ?? 0, height: element.height ?? 0 };
+      };
+      const measuredLayout = (item, skeletons) => {
+        const measured = measureAtBody(item, skeletons);
+        return measured.map((element, index) => ({ ...element, y: skeletons[index].y }));
+      };
+      const editorialColumns = new Set(["left", "right", "callout", "callout2", "evidence"]);
+      const editorialTag = (skeleton) => skeleton.customData?.beautidrawEditorialColumn;
       const positionBelowMeasuredText = (item, skeletons) => {
         const anchorRefs = skeletons
           .map((skeleton) => skeleton.customData?.beautidrawBelowTextId)
@@ -538,6 +567,165 @@ const result = await withHarness(async ({ page }) =>
           });
         }
         return positioned;
+      };
+      const reflowEditorial = (item, skeletons) => {
+        const tagged = skeletons.filter((skeleton) => editorialTag(skeleton) !== undefined);
+        if (!tagged.length) return skeletons;
+        for (const skeleton of tagged) {
+          if (!editorialColumns.has(editorialTag(skeleton))) {
+            throw new Error(`${skeleton.id}: unsupported editorial column "${editorialTag(skeleton)}"`);
+          }
+        }
+        const measured = measuredLayout(item, tagged);
+        const byId = new Map(measured.map((element) => [element.id, element]));
+        const gap = Math.max(8, item.body.height * 0.012);
+        const bodyBottom = item.body.y + item.body.height;
+        const columns = ["left", "right", "callout", "callout2"].map((column) => tagged.filter((skeleton) => editorialTag(skeleton) === column));
+        const evidence = tagged.filter((skeleton) => editorialTag(skeleton) === "evidence");
+        const heightOf = (members) => members.reduce((height, skeleton, index) => {
+          const element = byId.get(skeleton.id);
+          if (!element) throw new Error(`${skeleton.id}: editorial text could not be measured`);
+          return height + element.height + (index ? gap : 0);
+        }, 0);
+        const columnHeights = columns.map(heightOf);
+        const evidenceHeight = heightOf(evidence);
+        const tallestColumn = Math.max(0, ...columnHeights);
+        const totalHeight = tallestColumn + (evidenceHeight ? gap + evidenceHeight : 0);
+        const preferredStart = item.body.y + item.body.height * 0.76;
+        const start = Math.min(preferredStart, bodyBottom - totalHeight);
+        if (start < item.body.y - 0.5) {
+          throw new Error(`band ${item.entry.band}: editorial support cannot fit inside the composition body; shorten the support text or grow the canvas height and rerun`);
+        }
+        const positions = new Map();
+        const placeColumn = (members, origin) => {
+          let cursor = origin;
+          for (const skeleton of members) {
+            const element = byId.get(skeleton.id);
+            if (!element) throw new Error(`${skeleton.id}: editorial text could not be measured`);
+            positions.set(skeleton.id, { ...skeleton, y: cursor });
+            cursor += element.height + gap;
+          }
+          return cursor;
+        };
+        for (const column of columns) placeColumn(column, start);
+        placeColumn(evidence, start + tallestColumn + (evidenceHeight ? gap : 0));
+        return skeletons.map((skeleton) => positions.get(skeleton.id) ?? skeleton);
+      };
+      const fitGrid = (item, skeletons) => {
+        const tagged = skeletons.filter((skeleton) => skeleton.customData?.beautidrawGridRow !== undefined);
+        const zones = skeletons.filter((skeleton) => skeleton.customData?.beautidrawZone === true);
+        if (!tagged.length) return skeletons;
+        const rows = new Map();
+        for (const skeleton of tagged) {
+          const row = skeleton.customData.beautidrawGridRow;
+          if (!Number.isInteger(row) || row < 0 || row > 1) {
+            throw new Error(`${skeleton.id}: beautidrawGridRow must be numeric 0 or 1`);
+          }
+          if (!rows.has(row)) rows.set(row, []);
+          rows.get(row).push(skeleton);
+        }
+        const rowEntries = [...rows.entries()].sort(([left], [right]) => left - right);
+        const measured = measuredLayout(item, tagged);
+        const measuredById = new Map(measured.map((element) => [element.id, element]));
+        const zoneMeasured = measuredLayout(item, zones);
+        const zoneBottom = zoneMeasured.reduce(
+          (bottom, element) => Math.max(bottom, geometryBounds(element).y + geometryBounds(element).height),
+          item.body.y,
+        );
+        const gutter = Math.max(16, item.body.height * 0.025);
+        const footerTop = skeletons
+          .filter((skeleton) => editorialTag(skeleton) !== undefined)
+          .reduce((top, skeleton) => Math.min(top, skeleton.y), item.body.y + item.body.height);
+        const gridTop = zones.length ? zoneBottom + gutter : Math.min(...tagged.map((skeleton) => skeleton.y));
+        const gridBottom = footerTop - gutter;
+        if (gridBottom <= gridTop + 1) {
+          throw new Error(`band ${item.entry.band}: field/matrix grid has no room between measured zones and editorial support`);
+        }
+        const rowGap = Math.max(12, item.body.height * 0.018);
+        const boundsFor = (skeleton, transformed) => {
+          const measuredElement = measuredById.get(skeleton.id);
+          return measuredElement && (skeleton.type === "text" || skeleton.label)
+            ? geometryBounds({ ...measuredElement, y: transformed.y })
+            : geometryBounds(transformed);
+        };
+        const artworkFor = (row) => row.filter((skeleton) => skeleton.type !== "text" && !skeleton.label);
+        const artworkAnchors = (row) => {
+          const groups = new Map();
+          for (const skeleton of artworkFor(row)) {
+            const key = skeleton.customData?.beautidrawObject ?? skeleton.id;
+            const next = geometryBounds(skeleton);
+            const bounds = groups.get(key);
+            if (!bounds) {
+              groups.set(key, { ...next });
+              continue;
+            }
+            const minX = Math.min(bounds.x, next.x);
+            const minY = Math.min(bounds.y, next.y);
+            const maxX = Math.max(bounds.x + bounds.width, next.x + next.width);
+            const maxY = Math.max(bounds.y + bounds.height, next.y + next.height);
+            groups.set(key, { x: minX, y: minY, width: maxX - minX, height: maxY - minY });
+          }
+          return new Map([...groups].map(([key, bounds]) => [key, {
+            x: bounds.x + bounds.width / 2,
+            y: bounds.y,
+          }]));
+        };
+        const scaleArtwork = (skeleton, anchors, scale) => {
+          const anchor = anchors.get(skeleton.customData?.beautidrawObject ?? skeleton.id);
+          if (!anchor || skeleton.type === "text" || skeleton.label) return skeleton;
+          const next = {
+            ...skeleton,
+            x: anchor.x + (skeleton.x - anchor.x) * scale,
+            y: anchor.y + (skeleton.y - anchor.y) * scale,
+          };
+          if (Number.isFinite(skeleton.width)) next.width = skeleton.width * scale;
+          if (Number.isFinite(skeleton.height)) next.height = skeleton.height * scale;
+          if (Array.isArray(skeleton.points)) next.points = skeleton.points.map(([x, y]) => [x * scale, y * scale]);
+          return next;
+        };
+        const layoutAtScale = (scale) => {
+          const positioned = new Map();
+          let cursor = gridTop;
+          for (const [, row] of rowEntries) {
+            const anchors = artworkAnchors(row);
+            const transformed = row.map((skeleton) => scaleArtwork(skeleton, anchors, scale));
+            const rowBounds = transformed.map((element, index) => boundsFor(row[index], element));
+            const rowMin = Math.min(...rowBounds.map((bounds) => bounds.y));
+            const rowMax = Math.max(...rowBounds.map((bounds) => bounds.y + bounds.height));
+            const delta = cursor - rowMin;
+            transformed.forEach((skeleton) => positioned.set(skeleton.id, { ...skeleton, y: skeleton.y + delta }));
+            cursor = rowMax + delta + rowGap;
+          }
+          return { positioned, bottom: cursor - rowGap };
+        };
+        const currentRows = rowEntries.map(([, row]) => {
+          const rowBounds = row.map((skeleton) => boundsFor(skeleton, skeleton));
+          return {
+            top: Math.min(...rowBounds.map((bounds) => bounds.y)),
+            bottom: Math.max(...rowBounds.map((bounds) => bounds.y + bounds.height)),
+          };
+        });
+        const currentFits = currentRows.every((row, index) =>
+          row.top >= gridTop - 0.5 && row.bottom <= gridBottom + 0.5 &&
+          (index === 0 || row.top >= currentRows[index - 1].bottom + rowGap - 0.5),
+        );
+        if (currentFits) return skeletons;
+        let layout = layoutAtScale(1);
+        if (layout.bottom > gridBottom + 0.5) {
+          const minimum = 0.50;
+          if (layoutAtScale(minimum).bottom > gridBottom + 0.5) {
+            throw new Error(`band ${item.entry.band}: field/matrix grid cannot fit between measured zones and editorial support without shrinking text; shorten the labels or grow the canvas height and rerun`);
+          }
+          let low = minimum;
+          let high = 1;
+          for (let attempt = 0; attempt < 28; attempt += 1) {
+            const mid = (low + high) / 2;
+            if (layoutAtScale(mid).bottom <= gridBottom + 0.5) low = mid;
+            else high = mid;
+          }
+          layout = layoutAtScale(low);
+        }
+        return skeletons.map((skeleton) => layout.positioned.get(skeleton.id) ?? skeleton);
       };
       const imageAdjustments = [];
       const positionDataImageBelowHeader = (item) => {
@@ -601,7 +789,13 @@ const result = await withHarness(async ({ page }) =>
         positionDataImageBelowHeader(item);
         const annotationSkeletons = item.skeletons.filter((skeleton) => skeleton.customData?.beautidrawAnnotation === true);
         const familySkeletons = item.skeletons.filter((skeleton) => skeleton.customData?.beautidrawAnnotation !== true);
-        const positionedFamilySkeletons = positionBelowMeasuredText(item, familySkeletons);
+        const footerSkeletons = familySkeletons.filter((skeleton) => editorialTag(skeleton) !== undefined);
+        const nonFooterSkeletons = familySkeletons.filter((skeleton) => editorialTag(skeleton) === undefined);
+        const positionedNonFooterSkeletons = positionBelowMeasuredText(item, nonFooterSkeletons);
+        const flowedFamilySkeletons = reflowEditorial(item, [...positionedNonFooterSkeletons, ...footerSkeletons]);
+        const flowedById = new Map(flowedFamilySkeletons.map((skeleton) => [skeleton.id, skeleton]));
+        const orderedFlowSkeletons = familySkeletons.map((skeleton) => flowedById.get(skeleton.id) ?? skeleton);
+        const positionedFamilySkeletons = fitGrid(item, orderedFlowSkeletons);
         const familySized = sizeFromConvertedBounds(item, positionedFamilySkeletons);
         const familyConverted = api.convertToExcalidrawElements(familySized, { regenerateIds: false });
         const familyCollisionElements = familyConverted.filter(
@@ -777,22 +971,6 @@ const result = await withHarness(async ({ page }) =>
       const overlaps = (a, b) =>
         Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 0 &&
         Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 0;
-      const geometryBounds = (element) => {
-        if (!((element.type === "line" || element.type === "arrow") && Array.isArray(element.points) && element.points.length)) {
-          return element;
-        }
-        const xs = element.points.map(([x]) => x);
-        const ys = element.points.map(([, y]) => y);
-        const minX = Math.min(...xs);
-        const minY = Math.min(...ys);
-        return {
-          x: element.x + minX,
-          y: element.y + minY,
-          width: Math.max(...xs) - minX,
-          height: Math.max(...ys) - minY,
-        };
-      };
-
       for (const [frameId, item] of preparedByFrame) {
         const frame = frameById.get(frameId);
         const members = restored.filter(
